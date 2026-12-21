@@ -1,0 +1,28 @@
+{
+  "version": "1.0.2",
+  "versionCode": 3,
+  "changeType": "patch",
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "commit": "4a2776642c146408f26769cb4aba2a1e4f5d6bce",
+  "tag": "v1.0.2",
+  "releasedAt": "2026-12-21T18:06:13Z",
+  "status": "verified",
+  "apkName": "innisfree-attendance-v1.0.2.apk",
+  "sha256": "374799c731476db7f77f109480bb88cf411c64b5fbb833199544e801a49d5ca5",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.2/innisfree-attendance-v1.0.2.apk",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.2",
+  "changes": [
+    "마이페이지 하단 이동 가속",
+    "로그아웃 후 마이 버튼 이동 가속",
+    "WebView 로그인 입력 후 제출 안정화"
+  ],
+  "checks": [
+    "빌드와 린트",
+    "코드 리뷰",
+    "기존 서명 일치",
+    "원격 및 비로그인 다운로드 SHA256",
+    "최신 태그 및 README 링크"
+  ],
+  "deviceVerification": "수정판의 스크롤과 로그인 제출 실기기 확인 대기"
+}
