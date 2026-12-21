@@ -1,0 +1,36 @@
+{
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.0/innisfree-attendance-v1.0.0.apk",
+  "status": "verified",
+  "applicationId": "com.codex.innisfreeattendance",
+  "releasedAt": "2026-12-21T17:47:50Z",
+  "apkName": "innisfree-attendance-v1.0.0.apk",
+  "changeType": "initial",
+  "appName": "이니스프리 자동 출석",
+  "apkDisplayName": "이니스프리 자동 출석 - 1.0.0.apk",
+  "deviceVerification": [
+    "이니스프리 앱 수동 출석 및 완료 팝업 확인",
+    "같은 서명의 선행 테스트 빌드 설치 및 접근성 서비스 활성화",
+    "최종 APK 다계정 및 예약·화면 복구 실행은 사용자 테스트로 이관"
+  ],
+  "tag": "v1.0.0",
+  "commit": "220d561301c85c55928f5b3cf352c9d94f526334",
+  "sha256": "baae9b5cafb6fcd41bc49f1536dcf16d5c9e3aaf5e1ee8d52323b1afc6921094",
+  "versionCode": 1,
+  "version": "1.0.0",
+  "changes": [
+    "다계정 순차 출석",
+    "예약 및 알림",
+    "프라이버시 커튼",
+    "최근 앱 정리 및 화면 상태 복구"
+  ],
+  "checks": [
+    "릴리스 빌드 성공",
+    "Android Lint 이슈 없음",
+    "출석 판정 16건 성공",
+    "APK 메타데이터 및 v2 서명 검증",
+    "원격 APK 및 SHA256 파일 재다운로드 일치",
+    "최신 릴리스 태그와 빌드 커밋 일치",
+    "README 첫 줄 URL 일치"
+  ],
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.0"
+}
