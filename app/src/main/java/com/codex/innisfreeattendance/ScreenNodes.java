@@ -72,6 +72,22 @@ final class ScreenNodes {
         return false;
     }
 
+    boolean hasMyPageHeading(int screenHeight) {
+        for (AccessibilityNodeInfo node : visible) {
+            if (matches(node.getText(), "마이페이지", true)
+                    && bounds(node).centerY() < screenHeight * .4f) return true;
+        }
+        return false;
+    }
+
+    boolean requiresLoginIntervention() {
+        for (AccessibilityNodeInfo node : visible) {
+            if (AttendanceStatus.requiresLoginIntervention(node.getText())
+                    || AttendanceStatus.requiresLoginIntervention(node.getContentDescription())) return true;
+        }
+        return false;
+    }
+
     boolean contains(String... labels) {
         for (String label : labels) {
             for (AccessibilityNodeInfo node : visible) {

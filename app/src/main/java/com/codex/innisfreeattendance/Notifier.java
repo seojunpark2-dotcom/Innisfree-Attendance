@@ -48,7 +48,7 @@ public final class Notifier {
     }
 
     public static void confirmAccount(Context context, String label, long confirmation) {
-        showOnChannel(context, RESULT_CHANNEL_ID, "이니스프리 로그인 확인",
+        showOnChannel(context, RESULT_CHANNEL_ID, "이니스프리 직접 로그인 계정 확인",
                 label + "으로 로그인했다면 아래에서 확인해 주세요.", false, confirmation);
     }
 

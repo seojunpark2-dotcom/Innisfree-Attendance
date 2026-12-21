@@ -271,7 +271,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             return;
         }
 
-        if (screen.exact("출석체크 완료", "이미 출석체크 하셨습니다.") != null) {
+        if (screen.exact("출석체크 완료", "이미 출석체크 하셨습니다.") != null
+                || screen.showsAlreadyCheckedLabel() && screen.exact("확인") != null) {
             click(screen.exact("확인"));
         } else if (screen.exact("이벤트") != null
                 && (screen.contains("나의 출석일수") || screen.showsAlreadyCheckedLabel())) {
@@ -279,7 +280,9 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         } else if (screen.exact("오늘 출석 체크 하셨어요?") != null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
-        } else if (screen.logoutButton(width(), height()) != null) {
+        } else if (screen.logoutButton(width(), height()) != null
+                || (signedIn || index > 0) && screen.hasMyPageHeading(height())
+                && screen.loginEntry() == null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
         } else if (screen.loginEntry() != null && click(screen.loginEntry())) {
@@ -440,19 +443,21 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     }
 
     private void waitLogin(ScreenNodes screen) {
-        if (screen.byId("loginid") != null || screen.byId("loginpassword") != null) {
-            if (screen.contains("로봇이 아닙니다", "추가 인증", "보안문자", "인증번호", "본인인증",
-                    "비밀번호를 확인", "로그인 정보를 확인", "일치하지 않습니다")) waitForHuman();
-            retry(500);
-            return;
-        }
-        if (screen.contains("로봇이 아닙니다", "추가 인증", "보안문자", "인증번호", "본인인증")
-                && screen.exact("오늘 출석 체크 하셨어요?") == null) {
+        AccessibilityNodeInfo userField = screen.byId("loginid");
+        AccessibilityNodeInfo passwordField = screen.byId("loginpassword");
+        boolean formVisible = userField != null && passwordField != null
+                && userField.isEditable() && passwordField.isEditable()
+                && screen.loginButton(passwordField) != null;
+        boolean attendancePage = screen.exact("이벤트") != null && screen.contains("나의 출석일수");
+        boolean loggedIn = !formVisible && (screen.showsAlreadyCheckedLabel() || attendancePage
+                || screen.exact("오늘 출석 체크 하셨어요?") != null
+                || screen.logoutButton(width(), height()) != null);
+        if (!loggedIn && screen.requiresLoginIntervention()) {
             waitForHuman();
             retry(500);
             return;
         }
-        if (screen.exact("오늘 출석 체크 하셨어요?", "로그아웃") != null) {
+        if (loggedIn) {
             if (step == Step.MANUAL_LOGIN && !accounts.isEmpty() && !loginConfirmedByUser) {
                 if (loginConfirmation == 0) {
                     if (!Notifier.canShowConfirmation(this)) {
@@ -472,12 +477,17 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             enter(Step.OPEN_ATTENDANCE, SCREEN_TIMEOUT, 0);
             return;
         }
+        if (userField != null || passwordField != null) {
+            retry(250);
+            return;
+        }
         click(screen.myTab(width(), height()));
         retry(800);
     }
 
     private void openAttendance(ScreenNodes screen) {
         if (screen.showsAlreadyCheckedLabel()) {
+            click(screen.exact("확인"));
             accountComplete(AttendanceStatus.Result.ALREADY);
             return;
         }

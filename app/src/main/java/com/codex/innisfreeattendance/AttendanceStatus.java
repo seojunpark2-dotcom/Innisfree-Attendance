@@ -17,6 +17,15 @@ final class AttendanceStatus {
 
     private AttendanceStatus() {}
 
+    static boolean requiresLoginIntervention(CharSequence label) {
+        if (label == null) return false;
+        String text = label.toString().replaceAll("[\\s\\p{Z}]+", "");
+        return text.contains("로봇이아닙니다") || text.contains("추가인증이필요")
+                || text.contains("보안문자를입력") || text.contains("인증번호를입력")
+                || text.equals("본인인증") || text.contains("비밀번호가일치하지않")
+                || text.contains("아이디또는비밀번호가일치하지않");
+    }
+
     static boolean isAlreadyCheckedLabel(CharSequence label) {
         if (label == null) return false;
         String compact = label.toString().replaceAll("[\\s\\p{Z}]+", "");

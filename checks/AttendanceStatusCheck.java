@@ -32,5 +32,12 @@ class AttendanceStatusCheck {
             }
         }
         System.out.println("Already checked label: 7 cases passed");
+        for (String label : new String[]{"로봇이 아닙니다", "인증번호를 입력해 주세요", "비밀번호가 일치하지 않습니다"}) {
+            if (!AttendanceStatus.requiresLoginIntervention(label)) throw new AssertionError(label);
+        }
+        for (String label : new String[]{"비밀번호를 확인해 주세요", "인증번호", "본인인증 안내", "로그인 정보를 확인 중"}) {
+            if (AttendanceStatus.requiresLoginIntervention(label)) throw new AssertionError(label);
+        }
+        System.out.println("Login intervention labels: 7 cases passed");
     }
 }
