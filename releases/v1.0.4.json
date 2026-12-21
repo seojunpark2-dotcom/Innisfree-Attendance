@@ -1,0 +1,28 @@
+{
+  "version": "1.0.4",
+  "versionCode": 5,
+  "changeType": "patch",
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "commit": "21709c439e69ce0d09fbc7dfac3f59800bc18043",
+  "tag": "v1.0.4",
+  "releasedAt": "2026-12-21T18:24:35Z",
+  "status": "verified",
+  "apkName": "innisfree-attendance-v1.0.4.apk",
+  "sha256": "1507a88e8ef8188d32ae83e444a1c9be0cdaf86f7484cc5f6e3a536e8b1fd312",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.4/innisfree-attendance-v1.0.4.apk",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.4",
+  "changes": [
+    "로그인 직후 출석 화면 인식",
+    "직접 로그인 알림 조건 정리",
+    "다음 계정 로그아웃 경로 보완"
+  ],
+  "checks": [
+    "빌드와 린트",
+    "코드 리뷰",
+    "기존 서명 일치",
+    "원격 및 비로그인 다운로드 SHA256",
+    "최신 태그 및 README 링크"
+  ],
+  "deviceVerification": "이미 출석한 계정에서 다음 계정으로 전환하는 실기기 확인 대기"
+}
