@@ -36,6 +36,34 @@ final class ScreenNodes {
         return null;
     }
 
+    AccessibilityNodeInfo logoutButton(int width, int height) {
+        AccessibilityNodeInfo best = null;
+        for (AccessibilityNodeInfo node : visible) {
+            if (!node.isEnabled() || !(isLogoutLabel(node.getText())
+                    || isLogoutLabel(node.getContentDescription()))) continue;
+            Rect box = bounds(node);
+            if (box.centerX() <= 0 || box.centerX() >= width || box.centerY() <= 0
+                    || box.centerY() >= height || box.height() > height / 5) continue;
+            if (best == null || node.isClickable() && !best.isClickable()) best = node;
+        }
+        return best;
+    }
+
+    private static boolean isLogoutLabel(CharSequence value) {
+        return value != null && value.toString().replaceAll("[\\s\\p{Z}]+", "").equals("로그아웃");
+    }
+
+    boolean scrollDown() {
+        for (AccessibilityNodeInfo node : visible) {
+            if (node.isScrollable()
+                    && node.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+                    && node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     boolean contains(String... labels) {
         for (String label : labels) {
             for (AccessibilityNodeInfo node : visible) {

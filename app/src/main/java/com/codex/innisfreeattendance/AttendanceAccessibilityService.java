@@ -266,7 +266,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         } else if (screen.exact("오늘 출석 체크 하셨어요?") != null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
-        } else if (screen.exact("로그아웃", "로그 아웃") != null) {
+        } else if (screen.logoutButton(width(), height()) != null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
         } else if (screen.loginEntry() != null && click(screen.loginEntry())) {
@@ -280,29 +280,42 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     }
 
     private void seekLogout(ScreenNodes screen) {
-        if (screen.byId("loginid") != null || screen.loginEntry() != null
-                && screen.exact("오늘 출석 체크 하셨어요?", "로그아웃", "로그 아웃") == null) {
+        if (screen.byId("loginid") != null && screen.byId("loginpassword") != null) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
             return;
         }
-        if (click(screen.exact("로그아웃", "로그 아웃"))) {
+        AccessibilityNodeInfo logout = screen.logoutButton(width(), height());
+        if (click(logout)) {
             enter(Step.CONFIRM_LOGOUT, SCREEN_TIMEOUT, 550);
             return;
         }
-        scrollDown();
-        retry(520);
+        if (!screen.scrollDown()) swipe(.48f, .68f, .48f, .25f, 380);
+        retry(750);
     }
 
     private void confirmLogout(ScreenNodes screen) {
-        if (screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까") && click(screen.exact("확인"))) {
-            enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 600);
-            return;
+        if (screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까")) {
+            if (click(screen.exact("확인"))) {
+                enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 650);
+                return;
+            }
+        } else {
+            AccessibilityNodeInfo logout = screen.logoutButton(width(), height());
+            if (logout != null) {
+                Rect button = ScreenNodes.bounds(logout);
+                gesture(button.centerX(), button.centerY(), button.centerX(), button.centerY(), 65);
+            } else if (screen.byId("loginid") != null || screen.loginEntry() != null
+                    && screen.exact("오늘 출석 체크 하셨어요?") == null) {
+                enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
+                return;
+            }
         }
-        retry(420);
+        retry(800);
     }
 
     private void waitLogout(ScreenNodes screen) {
-        if (screen.exact("로그아웃", "로그 아웃") == null
+        if (screen.logoutButton(width(), height()) == null
+                && !screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까")
                 && (screen.byId("loginid") != null || screen.loginEntry() != null)) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
             return;
