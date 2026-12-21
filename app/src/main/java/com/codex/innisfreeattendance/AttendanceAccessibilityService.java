@@ -273,7 +273,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
 
         if (screen.exact("출석체크 완료", "이미 출석체크 하셨습니다.") != null) {
             click(screen.exact("확인"));
-        } else if (screen.exact("이벤트") != null && screen.contains("나의 출석일수")) {
+        } else if (screen.exact("이벤트") != null
+                && (screen.contains("나의 출석일수") || screen.showsAlreadyCheckedLabel())) {
             performGlobalAction(GLOBAL_ACTION_BACK);
         } else if (screen.exact("오늘 출석 체크 하셨어요?") != null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
@@ -476,6 +477,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     }
 
     private void openAttendance(ScreenNodes screen) {
+        if (screen.showsAlreadyCheckedLabel()) {
+            accountComplete(AttendanceStatus.Result.ALREADY);
+            return;
+        }
         if (click(screen.exact("오늘 출석 체크 하셨어요?"))) {
             enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 600);
             return;
@@ -501,7 +506,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         boolean submitted = step == Step.WAIT_ATTENDANCE;
         boolean completionDialog = screen.exact("출석체크 완료", "출석 체크 완료") != null;
         boolean completeButton = event && screen.exact("출석완료", "출석 완료") != null;
-        boolean already = screen.contains("이미 출석체크", "이미 출석 체크", "이미 출석하셨");
+        boolean already = screen.showsAlreadyCheckedLabel()
+                || screen.contains("이미 출석체크", "이미 출석 체크", "이미 출석하셨");
         AttendanceStatus.Result result = AttendanceStatus.confirmed(
                 submitted, completionDialog, completeButton, already);
         if (result != null) {

@@ -64,6 +64,14 @@ final class ScreenNodes {
         return false;
     }
 
+    boolean showsAlreadyCheckedLabel() {
+        for (AccessibilityNodeInfo node : visible) {
+            if (AttendanceStatus.isAlreadyCheckedLabel(node.getText())
+                    || AttendanceStatus.isAlreadyCheckedLabel(node.getContentDescription())) return true;
+        }
+        return false;
+    }
+
     boolean contains(String... labels) {
         for (String label : labels) {
             for (AccessibilityNodeInfo node : visible) {

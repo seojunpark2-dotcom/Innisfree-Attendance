@@ -17,6 +17,12 @@ final class AttendanceStatus {
 
     private AttendanceStatus() {}
 
+    static boolean isAlreadyCheckedLabel(CharSequence label) {
+        if (label == null) return false;
+        String compact = label.toString().replaceAll("[\\s\\p{Z}]+", "");
+        return compact.equals("체크완료!") || compact.equals("체크완료！");
+    }
+
     static Result confirmed(boolean submitted, boolean completionDialog, boolean completeButton,
                             boolean alreadyDialog) {
         if (alreadyDialog) return Result.ALREADY;

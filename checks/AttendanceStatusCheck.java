@@ -19,5 +19,18 @@ class AttendanceStatusCheck {
             }
         }
         System.out.println("Attendance confirmation matrix: 16 cases passed");
+        for (String label : new String[]{"체크 완료!", "체크\n완료！", " 체크 완료 ! "}) {
+            if (!AttendanceStatus.isAlreadyCheckedLabel(label)
+                    || AttendanceStatus.confirmed(false, false, false,
+                    AttendanceStatus.isAlreadyCheckedLabel(label)) != AttendanceStatus.Result.ALREADY) {
+                throw new AssertionError("Expected already checked: " + label);
+            }
+        }
+        for (String label : new String[]{null, "체크 완료", "체크 완료! 혜택 안내", "출석체크"}) {
+            if (AttendanceStatus.isAlreadyCheckedLabel(label)) {
+                throw new AssertionError("Unexpected already checked: " + label);
+            }
+        }
+        System.out.println("Already checked label: 7 cases passed");
     }
 }
