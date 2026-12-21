@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">이니스프리 자동 출석</string>
+    <string name="saved_account_count">%1$d개 저장됨 · 목록 순서대로 로그인 및 출석</string>
+    <string name="next_schedule">다음 예약 · %1$s</string>
+    <string name="accessibility_description">이니스프리 앱의 로그인, 출석 화면, 최근 앱 카드를 확인하고 예약된 출석을 진행합니다. 추가 인증은 사용자가 직접 진행합니다.</string>
+    <style name="Theme.Attendance" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#247854</item>
+        <item name="android:navigationBarColor">#F2F8F3</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#F2F8F3</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#F2F8F3</item>
+    </style>
+</resources>

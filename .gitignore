@@ -1,0 +1,8 @@
+.gradle/
+.serena/
+.idea/
+**/build/
+local.properties
+*.jks
+*.keystore
+out/
