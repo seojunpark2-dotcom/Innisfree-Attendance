@@ -1,0 +1,25 @@
+{
+  "version": "1.0.1",
+  "versionCode": 2,
+  "changeType": "patch",
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "commit": "c364a0b11de2b056a8de203ee34de617cdaf4760",
+  "tag": "v1.0.1",
+  "releasedAt": "2026-12-21T17:58:13Z",
+  "status": "verified",
+  "apkName": "innisfree-attendance-v1.0.1.apk",
+  "sha256": "829c14e344594bdddef4137891d21216da4e99fd5346dee2f19b826a20330c07",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.1/innisfree-attendance-v1.0.1.apk",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.1",
+  "changes": [
+    "마이페이지 로그아웃 항목 검색과 탭 재시도"
+  ],
+  "checks": [
+    "빌드와 린트",
+    "기존 서명 일치",
+    "원격 재다운로드 SHA256",
+    "최신 태그와 README 링크"
+  ],
+  "deviceVerification": "수정판 로그아웃 실기기 확인 대기"
+}
