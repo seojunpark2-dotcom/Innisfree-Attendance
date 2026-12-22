@@ -110,15 +110,44 @@ final class ScreenNodes {
 
     AccessibilityNodeInfo myTab(int screenWidth, int screenHeight) {
         return visible.stream()
-                .filter(node -> matches(node.getText(), "마이페이지", true)
-                        || matches(node.getContentDescription(), "마이페이지", true))
+                .filter(node -> MyNavigation.isMyTabLabel(node.getText())
+                        || MyNavigation.isMyTabLabel(node.getContentDescription()))
                 .filter(node -> {
                     Rect box = bounds(node);
-                    return box.centerX() > screenWidth * .68f && box.centerY() > screenHeight * .6f
+                    return box.centerX() > screenWidth * .68f && box.centerX() < screenWidth
+                            && box.centerY() > screenHeight * .68f && box.centerY() < screenHeight
                             && box.height() < screenHeight * .25f;
                 })
                 .max(Comparator.comparingInt(node -> bounds(node).centerY()))
                 .orElse(null);
+    }
+
+    AccessibilityNodeInfo homeTab(int screenWidth, int screenHeight) {
+        for (AccessibilityNodeInfo node : visible) {
+            if (!matches(node.getText(), "홈버튼", true)
+                    && !matches(node.getContentDescription(), "홈버튼", true)) continue;
+            Rect box = bounds(node);
+            if (box.centerX() > screenWidth * .35f && box.centerX() < screenWidth * .65f
+                    && box.centerY() > screenHeight * .78f && box.centerY() < screenHeight
+                    && box.height() < screenHeight * .15f) return node;
+        }
+        return null;
+    }
+
+    AccessibilityNodeInfo startupClose(int screenWidth, int screenHeight) {
+        boolean knownPopup = exact("오늘 하루 보지 않기", "오늘은 그만 보기", "오늘은 그만보기",
+                "오늘 하루 그만 보기") != null;
+        boolean home = homeTab(screenWidth, screenHeight) != null;
+        if (!knownPopup && !home) return null;
+        for (AccessibilityNodeInfo node : visible) {
+            if (!matches(node.getText(), "닫기", true)
+                    && !matches(node.getContentDescription(), "닫기", true)) continue;
+            Rect box = bounds(node);
+            if (knownPopup || box.centerX() > screenWidth * .8f
+                    && box.centerY() < screenHeight * .3f
+                    && box.height() < screenHeight * .12f) return node;
+        }
+        return null;
     }
 
     AccessibilityNodeInfo loginButton(AccessibilityNodeInfo password) {

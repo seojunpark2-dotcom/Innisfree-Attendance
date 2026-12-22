@@ -59,6 +59,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private boolean triedLogoutFling;
     private boolean hidLoginKeyboard;
     private long nextMyTapAt;
+    private boolean triedStartupClose;
     private boolean restoreScreenOff;
     private String previousPackage;
     private View cover;
@@ -213,6 +214,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         if (next == Step.SEEK_LOGOUT) triedLogoutFling = false;
         if (next == Step.SUBMIT_LOGIN) hidLoginKeyboard = false;
         if (next == Step.OPEN_LOGIN) nextMyTapAt = SystemClock.uptimeMillis() + 900;
+        if (next == Step.OPEN_MY) triedStartupClose = false;
         step = next;
         deadline = SystemClock.uptimeMillis() + timeout;
         retry(delay);
@@ -271,6 +273,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             return;
         }
 
+        boolean onMyPage = screen.hasMyPageHeading(height());
         if (screen.exact("출석체크 완료", "이미 출석체크 하셨습니다.") != null
                 || screen.showsAlreadyCheckedLabel() && screen.exact("확인") != null) {
             click(screen.exact("확인"));
@@ -281,18 +284,35 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
         } else if (screen.logoutButton(width(), height()) != null
-                || (signedIn || index > 0) && screen.hasMyPageHeading(height())
-                && screen.loginEntry() == null) {
+                || onMyPage && screen.loginEntry() == null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
-        } else if (screen.loginEntry() != null && click(screen.loginEntry())) {
+        } else if (onMyPage && click(screen.loginEntry())) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 450);
             return;
-        } else if (!click(screen.myTab(width(), height()))) {
-            AccessibilityNodeInfo promo = screen.exact("오늘 하루 보지 않기", "오늘은 그만 보기", "오늘은 그만보기");
-            if (promo != null) click(screen.exact("닫기"));
+        } else if (!onMyPage) {
+            if (!triedStartupClose && click(screen.startupClose(width(), height()))) {
+                triedStartupClose = true;
+            } else {
+                tapMyTab(screen);
+            }
         }
-        retry(750);
+        retry(500);
+    }
+
+    private boolean tapMyTab(ScreenNodes screen) {
+        int screenWidth = width();
+        int screenHeight = height();
+        AccessibilityNodeInfo tab = screen.myTab(screenWidth, screenHeight);
+        if (tab != null) {
+            Rect box = ScreenNodes.bounds(tab);
+            return gesture(box.centerX(), box.centerY(), box.centerX(), box.centerY(), 65);
+        }
+        AccessibilityNodeInfo home = screen.homeTab(screenWidth, screenHeight);
+        if (home == null) return false;
+        float x = screenWidth * .90f;
+        int y = ScreenNodes.bounds(home).centerY();
+        return gesture(x, y, x, y, 65);
     }
 
     private void seekLogout(ScreenNodes screen) {
@@ -303,6 +323,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo logout = screen.logoutButton(width(), height());
         if (click(logout)) {
             enter(Step.CONFIRM_LOGOUT, SCREEN_TIMEOUT, 170);
+            return;
+        }
+        if (screen.hasMyPageHeading(height()) && click(screen.loginEntry())) {
+            enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 270);
             return;
         }
         if (!triedLogoutFling) {
@@ -343,7 +367,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
                 return;
             }
-            if (click(screen.myTab(width(), height()))) {
+            if (tapMyTab(screen)) {
                 enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 110);
                 return;
             }
@@ -359,7 +383,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         boolean opened = click(screen.loginEntry());
         if (!opened && SystemClock.uptimeMillis() >= nextMyTapAt
-                && click(screen.myTab(width(), height()))) {
+                && !screen.hasMyPageHeading(height()) && tapMyTab(screen)) {
             nextMyTapAt = SystemClock.uptimeMillis() + 900;
         }
         retry(opened ? 270 : 130);
@@ -481,7 +505,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             retry(250);
             return;
         }
-        click(screen.myTab(width(), height()));
+        if (!screen.hasMyPageHeading(height())) tapMyTab(screen);
         retry(800);
     }
 
@@ -501,6 +525,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         if (screen.byId("loginid") != null) {
             waitForHuman();
+            return;
+        }
+        if (screen.hasMyPageHeading(height()) && click(screen.loginEntry())) {
+            enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 270);
             return;
         }
         swipe(.51f, .27f, .51f, .86f, 380);
