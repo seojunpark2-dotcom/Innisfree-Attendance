@@ -1,0 +1,27 @@
+{
+  "version": "1.0.5",
+  "versionCode": 6,
+  "changeType": "patch",
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "commit": "63874c4eaf4046e9c2d7b624f9c9045f09ec7cc8",
+  "tag": "v1.0.5",
+  "releasedAt": "2026-12-22T14:15:23Z",
+  "status": "verified",
+  "apkName": "innisfree-attendance-v1.0.5.apk",
+  "sha256": "1a9dddeeea0e98e9c1319a3cfc88f3f5f89ba4a72d7b942511d2b1a37b166532",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.5/innisfree-attendance-v1.0.5.apk",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.5",
+  "changes": [
+    "메인화면 마이 탭 탐색과 시작 팝업 처리 보완"
+  ],
+  "checks": [
+    "빌드와 린트",
+    "마이 탭 문구 10건",
+    "코드 리뷰",
+    "기존 서명 일치",
+    "비로그인 다운로드 SHA256",
+    "최신 태그 및 README 링크"
+  ],
+  "deviceVerification": "메인화면에서 마이페이지로 진입하는 실기기 확인 대기"
+}
