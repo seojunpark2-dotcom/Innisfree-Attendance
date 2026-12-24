@@ -4,9 +4,11 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.ActivityManager;
 import android.app.KeyguardManager;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Path;
@@ -32,19 +34,43 @@ import java.util.List;
 
 public class AttendanceAccessibilityService extends AccessibilityService {
     static final String TARGET = "com.appsphere.innisfreeapp";
+    private static final float LOGOUT_CONFIRM_X = 1028f / 1440f;
+    private static final float LOGOUT_CONFIRM_Y = 1785f / 3120f;
     private static final long SCREEN_TIMEOUT = 24_000;
     private static final long LOGIN_TIMEOUT = 35_000;
-    private static final long MANUAL_TIMEOUT = 10 * 60_000;
+    private static final int MANUAL_LOGIN_WAIT_MINUTES = 2;
+    private static final long MANUAL_TIMEOUT = MANUAL_LOGIN_WAIT_MINUTES * 60_000L;
+    private static final long WAKE_LOCK_TIMEOUT_PER_ACCOUNT = 10 * 60_000L + 2 * SCREEN_TIMEOUT;
     private static AttendanceAccessibilityService instance;
 
     private enum Step {
         OPEN_MY, SEEK_LOGOUT, CONFIRM_LOGOUT, WAIT_LOGOUT, OPEN_LOGIN,
         FILL_LOGIN, SUBMIT_LOGIN, WAIT_LOGIN, MANUAL_LOGIN, OPEN_ATTENDANCE, SEEK_ATTENDANCE,
-        WAIT_ATTENDANCE, WAKE, FINISH
+        WAIT_ATTENDANCE, RETURN_FROM_ATTENDANCE, WAKE, FINISH
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable poll = this::process;
+    private final Runnable promptCheck = this::checkVisibleLoginPrompt;
+    private long loginPromptRetryAt;
+    private long deviceNoticeRetryAt;
+    private boolean usedLoginCoordinate;
+    private boolean usedLogoutCoordinate;
+    private long logoutConfirmSettlesAt;
+    private long nextLogoutTapAt;
+    private long recentsPollUntil;
+    private long recentDismissUntil;
+    private final Runnable retryScheduled = this::startWhenIdle;
+    private long deferralEndsAt;
+    private boolean listeningForScreenOff;
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) return;
+            handler.removeCallbacks(retryScheduled);
+            handler.postDelayed(retryScheduled, 150);
+        }
+    };
     private final List<String> results = new ArrayList<>();
     private List<LoginCredentials.Account> accounts = Collections.emptyList();
     private Step step;
@@ -56,17 +82,25 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private boolean targetOpened;
     private boolean signedIn;
     private boolean dismissedLoginOptions;
-    private boolean triedLogoutFling;
+    private int logoutFlingAttempts;
+    private long logoutScrollSettlesAt;
     private boolean hidLoginKeyboard;
+    private boolean retriedGuestLogin;
+    private boolean retriedSubmitTap;
+    private long submitRetryAt;
     private long nextMyTapAt;
     private boolean triedStartupClose;
+    private boolean triedOpenMyTap;
+    private boolean triedNoticeOptOut;
+    private int attendanceBackAttempts;
     private boolean restoreScreenOff;
     private String previousPackage;
     private View cover;
     private WindowManager windowManager;
     private PowerManager.WakeLock wakeLock;
-    private int recentScans;
     private boolean recentTriedDismiss;
+    private boolean recentSwiped;
+    private int recentSwipeAttempts;
     private long loginConfirmation;
     private boolean loginConfirmedByUser;
 
@@ -84,7 +118,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
 
     static void requestScheduledRun(Context context) {
         if (instance != null) {
-            instance.start();
+            instance.deferralEndsAt = SystemClock.elapsedRealtime() + 30 * 60_000L;
+            instance.startWhenIdle();
         } else {
             record(context, "접근성 서비스 연결이 필요합니다.");
         }
@@ -112,7 +147,116 @@ public class AttendanceAccessibilityService extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
-        // Polling is bounded and runs only while a user-configured session is active.
+        if ((step == Step.OPEN_MY || step == Step.OPEN_LOGIN || step == Step.WAIT_LOGOUT
+                || step == Step.CONFIRM_LOGOUT)
+                && event.getPackageName() != null
+                && TARGET.contentEquals(event.getPackageName())
+                && (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || event.getEventType() == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
+            if (tryPromptEvent(event)) return;
+            if (step == Step.OPEN_MY || step == Step.CONFIRM_LOGOUT) {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null && root.getWindowId() == event.getWindowId()
+                        && TARGET.contentEquals(root.getPackageName())) {
+                    if (step == Step.CONFIRM_LOGOUT && tryVisibleLogoutConfirmation(root)) return;
+                    if (step == Step.OPEN_MY && tryVisibleDeviceNotice(root)) return;
+                }
+            }
+            handler.removeCallbacks(promptCheck);
+            if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                handler.postAtFrontOfQueue(promptCheck);
+            } else {
+                handler.post(promptCheck);
+            }
+        }
+    }
+
+    private boolean tryPromptEvent(AccessibilityEvent event) {
+        long now = SystemClock.uptimeMillis();
+        if (now >= deadline || (step != Step.CONFIRM_LOGOUT && now < loginPromptRetryAt)) return false;
+        String text = event.getText().toString().replaceAll("[\\s\\p{Z}]+", "");
+        boolean logout = step == Step.CONFIRM_LOGOUT && text.contains("로그아웃하시겠습니까");
+        boolean login = step != Step.CONFIRM_LOGOUT
+                && text.contains("로그인이필요한서비스입니다") && text.contains("로그인하시겠습니까");
+        if (!logout && !login) return false;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !TARGET.contentEquals(root.getPackageName())
+                || root.getWindowId() != event.getWindowId()) return false;
+        if (!tapKnownConfirmation(logout ? LOGOUT_CONFIRM_X : .696f,
+                logout ? LOGOUT_CONFIRM_Y : .583f)) return false;
+        if (logout) advanceAfterLogoutTap();
+        else advanceAfterLoginPromptTap();
+        return true;
+    }
+
+    private void checkVisibleLoginPrompt() {
+        if (step != Step.OPEN_MY && step != Step.OPEN_LOGIN && step != Step.WAIT_LOGOUT
+                && step != Step.CONFIRM_LOGOUT) return;
+        if (step == Step.OPEN_LOGIN || step == Step.WAIT_LOGOUT) {
+            if (SystemClock.uptimeMillis() < loginPromptRetryAt) return;
+        }
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null && TARGET.contentEquals(root.getPackageName())) {
+            if (step == Step.CONFIRM_LOGOUT && tryVisibleLogoutConfirmation(root)) return;
+            if (step != Step.CONFIRM_LOGOUT && tryVisibleLoginConfirmation(root)) return;
+            ScreenNodes screen = new ScreenNodes(root);
+            if (step == Step.OPEN_MY && dismissDeviceNotice(screen)) return;
+            if (step == Step.CONFIRM_LOGOUT) {
+                if (showsLogoutPrompt(screen)) confirmLogout(screen);
+            } else {
+                acceptLoginPrompt(screen);
+            }
+        }
+    }
+
+    private boolean tryVisibleLoginConfirmation(AccessibilityNodeInfo root) {
+        if (SystemClock.uptimeMillis() >= deadline) return false;
+        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("로그인이 필요한 서비스입니다")) {
+            CharSequence value = node.getText() == null ? node.getContentDescription() : node.getText();
+            if (node.isVisibleToUser() && value != null
+                    && value.toString().replaceAll("[\\s\\p{Z}]+", "").contains("로그인하시겠습니까")
+                    && tapKnownConfirmation(.696f, .583f)) {
+                advanceAfterLoginPromptTap();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean tryVisibleLogoutConfirmation(AccessibilityNodeInfo root) {
+        long now = SystemClock.uptimeMillis();
+        if (now >= deadline || now < logoutConfirmSettlesAt) return false;
+        boolean visiblePrompt = false;
+        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("로그아웃")) {
+            CharSequence value = node.getText();
+            if (value == null) value = node.getContentDescription();
+            if (node.isVisibleToUser() && value != null) {
+                String label = value.toString().replaceAll("[\\s\\p{Z}]+", "");
+                if (label.contains("로그아웃하시겠습니까")) {
+                    visiblePrompt = true;
+                    break;
+                }
+            }
+        }
+        if (!visiblePrompt) return false;
+        if (tapKnownConfirmation(LOGOUT_CONFIRM_X, LOGOUT_CONFIRM_Y)) {
+            advanceAfterLogoutTap();
+            return true;
+        }
+        int w = width();
+        int h = height();
+        for (AccessibilityNodeInfo button : root.findAccessibilityNodeInfosByText("확인")) {
+            Rect box = ScreenNodes.bounds(button);
+            CharSequence label = button.getText();
+            if (button.isVisibleToUser() && button.isEnabled() && "확인".contentEquals(label == null ? "" : label)
+                    && box.centerX() > w * .55f && box.centerX() < w * .87f
+                    && box.centerY() > h * .44f && box.centerY() < h * .71f
+                    && gesture(box.centerX(), box.centerY(), box.centerX(), box.centerY(), 45)) {
+                advanceAfterLogoutTap();
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -122,6 +266,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
 
     @Override
     public void onDestroy() {
+        stopScreenOffListener();
         if (instance == this) instance = null;
         handler.removeCallbacksAndMessages(null);
         if (step != null && restoreScreenOff) performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
@@ -138,6 +283,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             Toast.makeText(this, "자동 출석이 이미 진행 중입니다.", Toast.LENGTH_SHORT).show();
             return;
         }
+        handler.removeCallbacks(retryScheduled);
+        stopScreenOffListener();
         Intent target = getPackageManager().getLaunchIntentForPackage(TARGET);
         if (target == null) {
             record(this, "이니스프리 앱을 먼저 설치해 주세요.");
@@ -162,6 +309,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         targetOpened = false;
         signedIn = accounts.isEmpty();
         dismissedLoginOptions = false;
+        retriedGuestLogin = false;
+        loginPromptRetryAt = 0;
+        usedLoginCoordinate = false;
+        usedLogoutCoordinate = false;
         privacy = !screenWasOn && preferences(this).getBoolean(ScheduleManager.KEY_PRIVACY_CURTAIN, true);
         AccessibilityNodeInfo root = getRootInActiveWindow();
         previousPackage = root == null || root.getPackageName() == null ? null : root.getPackageName().toString();
@@ -170,7 +321,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         results.clear();
 
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, getPackageName() + ":attendance");
-        wakeLock.acquire((MANUAL_TIMEOUT + 2 * SCREEN_TIMEOUT) * Math.max(1, accounts.size()));
+        wakeLock.acquire(WAKE_LOCK_TIMEOUT_PER_ACCOUNT * Math.max(1, accounts.size()));
         if (screenWasOn && !keyguard.isKeyguardLocked()) {
             launchTarget(target);
             return;
@@ -185,7 +336,52 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
     }
 
+    private void startWhenIdle() {
+        handler.removeCallbacks(retryScheduled);
+        if (step != null || !preferences(this).getBoolean(ScheduleManager.KEY_ENABLED, false)) {
+            stopScreenOffListener();
+            return;
+        }
+        if (SystemClock.elapsedRealtime() >= deferralEndsAt) {
+            stopScreenOffListener();
+            record(this, "다른 앱을 사용 중이어서 예약 출석을 건너뛰었습니다.");
+            return;
+        }
+        if (getSystemService(PowerManager.class).isInteractive()
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            CharSequence foreground = root == null ? null : root.getPackageName();
+            ComponentName home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                    .resolveActivity(getPackageManager());
+            if (foreground == null || !(TARGET.contentEquals(foreground)
+                    || getPackageName().contentEquals(foreground)
+                    || home != null && home.getPackageName().contentEquals(foreground))) {
+                if (!listeningForScreenOff) {
+                    registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+                    listeningForScreenOff = true;
+                }
+                handler.postDelayed(retryScheduled, 10_000);
+                return;
+            }
+        }
+        start();
+    }
+
+    private void stopScreenOffListener() {
+        if (!listeningForScreenOff) return;
+        unregisterReceiver(screenOff);
+        listeningForScreenOff = false;
+    }
+
     private void onWake(boolean dismissed) {
+        KeyguardManager keyguard = getSystemService(KeyguardManager.class);
+        if (!dismissed && keyguard.isKeyguardLocked()
+                && !(keyguard.isDeviceLocked() && keyguard.isDeviceSecure())) {
+            enter(Step.WAKE, 3_000, 2_800);
+            swipe(.50f, .72f, .50f, .23f, 220);
+            handler.postDelayed(() -> verifySwipeUnlock(SystemClock.uptimeMillis() + 1_900), 260);
+            return;
+        }
         if (!dismissed || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
             finish("스와이프 잠금 화면을 열 수 없습니다.");
             return;
@@ -198,23 +394,48 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         launchTarget(target);
     }
 
+    private void verifySwipeUnlock(long deadline) {
+        if (step != Step.WAKE) return;
+        if (!getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+            onWake(true);
+        } else if (SystemClock.uptimeMillis() < deadline) {
+            handler.postDelayed(() -> verifySwipeUnlock(deadline), 130);
+        } else {
+            finish("스와이프 잠금 화면을 열 수 없습니다.");
+        }
+    }
+
     private void launchTarget(Intent target) {
         openCover(privacy);
         if (step == Step.FINISH) return;
         try {
             startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             targetOpened = true;
-            enter(Step.OPEN_MY, SCREEN_TIMEOUT, 650);
+            enter(Step.OPEN_MY, SCREEN_TIMEOUT, 120);
         } catch (RuntimeException exception) {
             finish("이니스프리 앱을 열 수 없습니다.");
         }
     }
 
     private void enter(Step next, long timeout, long delay) {
-        if (next == Step.SEEK_LOGOUT) triedLogoutFling = false;
+        if (next == Step.CONFIRM_LOGOUT) {
+            usedLogoutCoordinate = false;
+            logoutConfirmSettlesAt = 0;
+        }
+        if (next == Step.FILL_LOGIN || next == Step.WAIT_LOGOUT) usedLoginCoordinate = false;
+        if (next == Step.SEEK_LOGOUT) {
+            logoutFlingAttempts = 0;
+            logoutScrollSettlesAt = 0;
+        }
         if (next == Step.SUBMIT_LOGIN) hidLoginKeyboard = false;
-        if (next == Step.OPEN_LOGIN) nextMyTapAt = SystemClock.uptimeMillis() + 900;
-        if (next == Step.OPEN_MY) triedStartupClose = false;
+        if (next == Step.OPEN_LOGIN) nextMyTapAt = SystemClock.uptimeMillis() + 480;
+        if (next == Step.OPEN_MY) {
+            nextMyTapAt = 0;
+            deviceNoticeRetryAt = 0;
+            triedStartupClose = false;
+            triedNoticeOptOut = false;
+            triedOpenMyTap = false;
+        }
         step = next;
         deadline = SystemClock.uptimeMillis() + timeout;
         retry(delay);
@@ -250,6 +471,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                     || step == Step.OPEN_LOGIN ? 120 : 500);
             return;
         }
+        if (step == Step.CONFIRM_LOGOUT && tryVisibleLogoutConfirmation(root)) return;
         ScreenNodes screen = new ScreenNodes(root);
         switch (step) {
             case OPEN_MY -> openMy(screen);
@@ -262,18 +484,46 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             case WAIT_LOGIN, MANUAL_LOGIN -> waitLogin(screen);
             case OPEN_ATTENDANCE -> openAttendance(screen);
             case SEEK_ATTENDANCE, WAIT_ATTENDANCE -> attendance(screen);
+            case RETURN_FROM_ATTENDANCE -> returnFromAttendance(screen);
             default -> retry(500);
         }
     }
 
     private void openMy(ScreenNodes screen) {
-        if (screen.byId("loginid") != null) {
+        if (dismissDeviceNotice(screen)) return;
+        if (acceptLoginPrompt(screen)) return;
+        if (screen.byId("loginid") != null && screen.byId("loginpassword") != null) {
             if (accounts.isEmpty()) waitForHuman();
             else enter(Step.FILL_LOGIN, SCREEN_TIMEOUT, 0);
             return;
         }
 
         boolean onMyPage = screen.hasMyPageHeading(height());
+        if (!onMyPage && screen.startupNoticeOption() != null && dismissStartupNotice(screen)) {
+            retry(130);
+            return;
+        }
+        if (!onMyPage && !triedOpenMyTap && screen.homeTab(width(), height()) != null
+                && tapMyFromStartup(screen)) {
+            triedOpenMyTap = true;
+            retry(180);
+            return;
+        }
+        // The account already present at startup is not one we have verified for this run.
+        if (!signedIn && onMyPage && (screen.contains("멤버시네요")
+                || screen.showsAlreadyCheckedLabel()
+                || screen.exact("오늘 출석 체크 하셨어요?") != null)) {
+            enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
+            return;
+        }
+        if (onMyPage && screen.showsAlreadyCheckedLabel()) {
+            if (signedIn) {
+                accountComplete(AttendanceStatus.Result.ALREADY, true);
+            } else {
+                enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
+            }
+            return;
+        }
         if (screen.exact("출석체크 완료", "이미 출석체크 하셨습니다.") != null
                 || screen.showsAlreadyCheckedLabel() && screen.exact("확인") != null) {
             click(screen.exact("확인"));
@@ -291,75 +541,261 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 450);
             return;
         } else if (!onMyPage) {
-            if (!triedStartupClose && click(screen.startupClose(width(), height()))) {
+            if (!triedOpenMyTap && tapMyFromStartup(screen)) {
+                triedOpenMyTap = true;
+            } else if (!triedStartupClose && dismissStartupNotice(screen)) {
                 triedStartupClose = true;
+                if (screen.startupNoticeOption() != null) triedStartupClose = false;
             } else {
-                tapMyTab(screen);
+                tapMyFromStartup(screen);
             }
         }
-        retry(500);
+        retry(150);
+    }
+
+    private boolean dismissDeviceNotice(ScreenNodes screen) {
+        return tapDeviceNoticeOption(screen.deviceNoticeOptOut());
+    }
+
+    private boolean tryVisibleDeviceNotice(AccessibilityNodeInfo root) {
+        if (SystemClock.uptimeMillis() >= deadline) return false;
+        boolean visiblePrompt = false;
+        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("기기 알림 설정을 켜주세요")) {
+            if (node.isVisibleToUser()) {
+                visiblePrompt = true;
+                break;
+            }
+        }
+        if (!visiblePrompt) return false;
+        for (AccessibilityNodeInfo option : root.findAccessibilityNodeInfosByText("14일간")) {
+            CharSequence label = option.getText() == null ? option.getContentDescription() : option.getText();
+            if (label != null && label.toString().replaceAll("[\\s\\p{Z}]+", "").equals("14일간보지않기")
+                    && tapDeviceNoticeOption(option)) return true;
+        }
+        return false;
+    }
+
+    private boolean tapDeviceNoticeOption(AccessibilityNodeInfo option) {
+        if (option == null || !option.isVisibleToUser() || !option.isEnabled()) return false;
+        long now = SystemClock.uptimeMillis();
+        if (now < deviceNoticeRetryAt) {
+            retry(deviceNoticeRetryAt - now);
+            return true;
+        }
+        Rect box = ScreenNodes.bounds(option);
+        if (box.isEmpty()) return false;
+        float x = width() * (311f / 1440f);
+        float y = height() * (1013f / 3120f);
+        if (!box.contains((int) x, (int) y)) {
+            x = box.centerX();
+            y = box.centerY();
+        }
+        if (!gesture(x, y, x, y, 24)) return false;
+        deviceNoticeRetryAt = now + 180;
+        retry(65);
+        return true;
+    }
+
+    private boolean acceptLoginPrompt(ScreenNodes screen) {
+        if (!screen.showsLoginPrompt()) return false;
+        long now = SystemClock.uptimeMillis();
+        if (now < loginPromptRetryAt) {
+            retry(loginPromptRetryAt - now);
+            return true;
+        }
+        if (tapConfirmation(screen, .696f, .583f)) {
+            advanceAfterLoginPromptTap();
+        } else {
+            retry(150);
+        }
+        return true;
+    }
+
+    private void advanceAfterLoginPromptTap() {
+        loginPromptRetryAt = SystemClock.uptimeMillis() + 260;
+        if (step != Step.OPEN_LOGIN) enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 80);
+        else retry(110);
+    }
+
+    private boolean tapKnownConfirmation(float x, float y) {
+        boolean logout = x == LOGOUT_CONFIRM_X;
+        if (logout ? usedLogoutCoordinate : usedLoginCoordinate) return false;
+        int w = width();
+        int h = height();
+        if (w <= 0 || h < w * 2.05f || h > w * 2.28f) return false;
+        if (!gesture(w * x, h * y, w * x, h * y, logout ? 24 : 40)) return false;
+        if (logout) usedLogoutCoordinate = true;
+        else usedLoginCoordinate = true;
+        return true;
+    }
+
+    private boolean dismissStartupNotice(ScreenNodes screen) {
+        AccessibilityNodeInfo option = screen.startupNoticeOption();
+        if (option == null) {
+            triedNoticeOptOut = false;
+        } else if (!triedNoticeOptOut) {
+            triedNoticeOptOut = true;
+            CharSequence label = option.getText();
+            if (!option.isChecked() && (label == null || screen.checkedOption(label.toString()) == null)
+                    && click(option)) return true;
+        }
+        return click(screen.startupClose(width(), height()));
+    }
+
+    private boolean tapConfirmation(ScreenNodes screen, float x, float y) {
+        if (tapKnownConfirmation(x, y)) return true;
+        int w = width();
+        int h = height();
+        AccessibilityNodeInfo button = screen.exact("확인");
+        if (button != null) {
+            Rect box = ScreenNodes.bounds(button);
+            if (button.isEnabled() && box.centerX() > w * .55f
+                    && box.centerY() > h * .44f && box.centerY() < h * .71f) {
+                return gesture(box.centerX(), box.centerY(), box.centerX(), box.centerY(), 45);
+            }
+        }
+        return click(button);
     }
 
     private boolean tapMyTab(ScreenNodes screen) {
         int screenWidth = width();
         int screenHeight = height();
         AccessibilityNodeInfo tab = screen.myTab(screenWidth, screenHeight);
+        AccessibilityNodeInfo home = screen.homeTab(screenWidth, screenHeight);
+        if ((home != null || tab != null) && screenHeight >= screenWidth * 2.05f
+                && screenHeight <= screenWidth * 2.28f) {
+            float x = screenWidth * (1297f / 1440f);
+            float y = screenHeight * (2850f / 3120f);
+            if (tab == null || ScreenNodes.bounds(tab).contains((int) x, (int) y)) {
+                return gesture(x, y, x, y, 55);
+            }
+        }
         if (tab != null) {
             Rect box = ScreenNodes.bounds(tab);
             return gesture(box.centerX(), box.centerY(), box.centerX(), box.centerY(), 65);
         }
-        AccessibilityNodeInfo home = screen.homeTab(screenWidth, screenHeight);
         if (home == null) return false;
         float x = screenWidth * .90f;
         int y = ScreenNodes.bounds(home).centerY();
         return gesture(x, y, x, y, 65);
     }
 
+    private boolean tapMyFromStartup(ScreenNodes screen) {
+        long now = SystemClock.uptimeMillis();
+        if (now < nextMyTapAt || !tapMyTab(screen)) return false;
+        nextMyTapAt = now + 550;
+        return true;
+    }
+
     private void seekLogout(ScreenNodes screen) {
+        long now = SystemClock.uptimeMillis();
+        if (now < logoutScrollSettlesAt) {
+            retry(logoutScrollSettlesAt - now);
+            return;
+        }
+        if (acceptLoginPrompt(screen)) return;
         if (screen.byId("loginid") != null && screen.byId("loginpassword") != null) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
             return;
         }
         AccessibilityNodeInfo logout = screen.logoutButton(width(), height());
-        if (click(logout)) {
-            enter(Step.CONFIRM_LOGOUT, SCREEN_TIMEOUT, 170);
+        if (tapLogoutControl(logout)) {
+            nextLogoutTapAt = SystemClock.uptimeMillis() + 340;
+            enter(Step.CONFIRM_LOGOUT, SCREEN_TIMEOUT, 24);
             return;
         }
-        if (screen.hasMyPageHeading(height()) && click(screen.loginEntry())) {
+        if (screen.hasMyPageHeading(height()) && !screen.contains("멤버시네요")
+                && !screen.showsAlreadyCheckedLabel()
+                && screen.exact("오늘 출석 체크 하셨어요?") == null
+                && click(screen.loginEntry())) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 270);
             return;
         }
-        if (!triedLogoutFling) {
-            triedLogoutFling = true;
-            swipe(.48f, .80f, .48f, .13f, 105);
-            retry(480);
-        } else {
-            if (!screen.scrollDown()) swipe(.48f, .75f, .48f, .20f, 135);
-            retry(320);
+        if (logoutFlingAttempts < 2) {
+            float x = width() * (715f / 1440f);
+            if (gesture(x, height() * (2350f / 3120f), x, height() * (420f / 3120f), 125)) {
+                logoutFlingAttempts++;
+                logoutScrollSettlesAt = now + 500;
+                retry(500);
+                return;
+            }
+        }
+        retry(130);
+    }
+
+    private boolean showsLogoutPrompt(ScreenNodes screen) {
+        return screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까");
+    }
+
+    private boolean tapLogoutControl(AccessibilityNodeInfo logout) {
+        if (logout == null || !logout.isEnabled()
+                || !TARGET.contentEquals(logout.getPackageName())) return false;
+        Rect button = ScreenNodes.bounds(logout);
+        if (button.centerY() >= height() * .942f) return false;
+        return gesture(button.centerX(), button.centerY(), button.centerX(), button.centerY(), 55,
+                new GestureResultCallback() {
+                    @Override
+                    public void onCompleted(GestureDescription description) {
+                        super.onCompleted(description);
+                        tapLogoutConfirmationAfterControl();
+                    }
+                });
+    }
+
+    private void tapLogoutConfirmationAfterControl() {
+        long now = SystemClock.uptimeMillis();
+        if (step != Step.CONFIRM_LOGOUT || now >= deadline || usedLogoutCoordinate) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || !TARGET.contentEquals(root.getPackageName())) return;
+        if (tapKnownConfirmation(LOGOUT_CONFIRM_X, LOGOUT_CONFIRM_Y)) {
+            logoutConfirmSettlesAt = now + 50;
+            retry(50);
         }
     }
 
     private void confirmLogout(ScreenNodes screen) {
-        if (screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까")) {
-            if (click(screen.exact("확인"))) {
-                enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 100);
+        long now = SystemClock.uptimeMillis();
+        if (now < logoutConfirmSettlesAt) {
+            retry(logoutConfirmSettlesAt - now);
+            return;
+        }
+        if (showsLogoutPrompt(screen)) {
+            if (tapConfirmation(screen, LOGOUT_CONFIRM_X, LOGOUT_CONFIRM_Y)) {
+                advanceAfterLogoutTap();
                 return;
             }
         } else {
             AccessibilityNodeInfo logout = screen.logoutButton(width(), height());
-            if (logout != null) {
-                Rect button = ScreenNodes.bounds(logout);
-                gesture(button.centerX(), button.centerY(), button.centerX(), button.centerY(), 65);
-            } else if (screen.byId("loginid") != null || screen.loginEntry() != null
-                    && screen.exact("오늘 출석 체크 하셨어요?") == null) {
+            if (logout != null && SystemClock.uptimeMillis() >= nextLogoutTapAt) {
+                tapLogoutControl(logout);
+                nextLogoutTapAt = SystemClock.uptimeMillis() + 340;
+            } else if (logout == null && (screen.byId("loginid") != null || screen.loginEntry() != null
+                    && screen.exact("오늘 출석 체크 하셨어요?") == null)) {
                 enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
+                return;
+            } else if (usedLogoutCoordinate && logout == null
+                    && !screen.hasMyPageHeading(height()) && screen.homeTab(width(), height()) != null) {
+                enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 0);
                 return;
             }
         }
-        retry(220);
+        retry(60);
+    }
+
+    private void advanceAfterLogoutTap() {
+        loginPromptRetryAt = SystemClock.uptimeMillis() + 280;
+        enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 95);
     }
 
     private void waitLogout(ScreenNodes screen) {
+        if (showsLogoutPrompt(screen)) {
+            if (SystemClock.uptimeMillis() >= loginPromptRetryAt) {
+                loginPromptRetryAt = SystemClock.uptimeMillis() + 300;
+                tapConfirmation(screen, LOGOUT_CONFIRM_X, LOGOUT_CONFIRM_Y);
+            }
+            retry(65);
+            return;
+        }
         if (screen.logoutButton(width(), height()) == null
                 && !screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까")
                 && screen.exact("오늘 출석 체크 하셨어요?") == null) {
@@ -368,25 +804,30 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 return;
             }
             if (tapMyTab(screen)) {
-                enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 110);
+                enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 85);
                 return;
             }
         }
-        retry(120);
+        retry(65);
     }
 
     private void openLogin(ScreenNodes screen) {
+        if (acceptLoginPrompt(screen)) return;
         if (screen.byId("loginid") != null && screen.byId("loginpassword") != null) {
             if (accounts.isEmpty()) waitForHuman();
             else enter(Step.FILL_LOGIN, SCREEN_TIMEOUT, 0);
             return;
         }
+        if (!screen.hasMyPageHeading(height()) && dismissStartupNotice(screen)) {
+            retry(100);
+            return;
+        }
         boolean opened = click(screen.loginEntry());
         if (!opened && SystemClock.uptimeMillis() >= nextMyTapAt
                 && !screen.hasMyPageHeading(height()) && tapMyTab(screen)) {
-            nextMyTapAt = SystemClock.uptimeMillis() + 900;
+            nextMyTapAt = SystemClock.uptimeMillis() + 480;
         }
-        retry(opened ? 270 : 130);
+        retry(opened ? 160 : 95);
     }
 
     private void fillLogin(ScreenNodes screen) {
@@ -396,14 +837,14 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 || !password.isPassword()
                 || !TARGET.contentEquals(username.getPackageName())
                 || !TARGET.contentEquals(password.getPackageName())) {
-            retry(450);
+            retry(190);
             return;
         }
-        if (!dismissedLoginOptions) {
+        if (!dismissedLoginOptions && index + 1 < accounts.size()) {
             for (String option : Arrays.asList("자동로그인", "아이디 저장")) {
                 AccessibilityNodeInfo checked = screen.checkedOption(option);
                 if (checked != null && click(checked)) {
-                    retry(400);
+                    retry(160);
                     return;
                 }
             }
@@ -414,7 +855,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             waitForHuman();
             return;
         }
-        enter(Step.SUBMIT_LOGIN, 5_000, 100);
+        retriedSubmitTap = false;
+        enter(Step.SUBMIT_LOGIN, 5_000, 60);
     }
 
     private void submitLogin(ScreenNodes screen) {
@@ -440,7 +882,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 GestureResultCallback submission = new GestureResultCallback() {
                     @Override
                     public void onCompleted(GestureDescription gesture) {
-                        if (step == Step.SUBMIT_LOGIN) enter(Step.WAIT_LOGIN, LOGIN_TIMEOUT, 160);
+                        if (step == Step.SUBMIT_LOGIN) {
+                            submitRetryAt = SystemClock.uptimeMillis() + 1_800;
+                            enter(Step.WAIT_LOGIN, LOGIN_TIMEOUT, 85);
+                        }
                     }
 
                     @Override
@@ -462,7 +907,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         loginConfirmedByUser = false;
         Notifier.vibrateVerification(this);
         Notifier.showActionHint(this, "이니스프리 앱에서 " + accountLabel()
-                + "으로 로그인을 마쳐주세요. 최대 10분 기다립니다.");
+                + "으로 로그인을 마쳐주세요. 최대 " + MANUAL_LOGIN_WAIT_MINUTES + "분 기다립니다.");
         enter(Step.MANUAL_LOGIN, MANUAL_TIMEOUT, 650);
     }
 
@@ -475,6 +920,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         boolean attendancePage = screen.exact("이벤트") != null && screen.contains("나의 출석일수");
         boolean loggedIn = !formVisible && (screen.showsAlreadyCheckedLabel() || attendancePage
                 || screen.exact("오늘 출석 체크 하셨어요?") != null
+                || screen.hasMyPageHeading(height()) && screen.contains("멤버시네요")
                 || screen.logoutButton(width(), height()) != null);
         if (!loggedIn && screen.requiresLoginIntervention()) {
             waitForHuman();
@@ -502,21 +948,46 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             return;
         }
         if (userField != null || passwordField != null) {
-            retry(250);
+            if (step == Step.WAIT_LOGIN && formVisible && !retriedSubmitTap
+                    && SystemClock.uptimeMillis() >= submitRetryAt) {
+                AccessibilityNodeInfo button = screen.loginButton(passwordField);
+                if (button != null && button.isEnabled()) {
+                    retriedSubmitTap = true;
+                    click(button);
+                }
+            }
+            retry(140);
             return;
         }
-        if (!screen.hasMyPageHeading(height())) tapMyTab(screen);
-        retry(800);
+        if (!screen.hasMyPageHeading(height())) {
+            if (screen.showsLoginPrompt()) {
+                if (step == Step.WAIT_LOGIN && !retriedGuestLogin) {
+                    retriedGuestLogin = true;
+                    dismissedLoginOptions = false;
+                    acceptLoginPrompt(screen);
+                    return;
+                }
+                finish("로그인 제출 후에도 이니스프리가 로그인이 필요하다고 표시했습니다.");
+                return;
+            }
+            if (dismissStartupNotice(screen)) {
+                retry(100);
+                return;
+            }
+            tapMyTab(screen);
+        }
+        retry(240);
     }
 
     private void openAttendance(ScreenNodes screen) {
+        if (acceptLoginPrompt(screen)) return;
         if (screen.showsAlreadyCheckedLabel()) {
             click(screen.exact("확인"));
-            accountComplete(AttendanceStatus.Result.ALREADY);
+            accountComplete(AttendanceStatus.Result.ALREADY, screen.hasMyPageHeading(height()));
             return;
         }
         if (click(screen.exact("오늘 출석 체크 하셨어요?"))) {
-            enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 600);
+            enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 140);
             return;
         }
         if (screen.contains("나의 출석일수") && screen.exact("이벤트") != null) {
@@ -529,6 +1000,13 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         if (screen.hasMyPageHeading(height()) && click(screen.loginEntry())) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 270);
+            return;
+        }
+        if (screen.hasMyPageHeading(height())) {
+            if (screen.logoutButton(width(), height()) == null && !screen.scrollDown()) {
+                swipe(.51f, .72f, .51f, .29f, 260);
+            }
+            retry(400);
             return;
         }
         swipe(.51f, .27f, .51f, .86f, 380);
@@ -550,27 +1028,48 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 submitted, completionDialog, completeButton, already);
         if (result != null) {
             if (completionDialog || already) click(screen.exact("확인"));
-            accountComplete(result);
+            accountComplete(result, screen.hasMyPageHeading(height()));
             return;
         }
         if (!submitted && event && click(screen.exact("출석체크", "출석 체크"))) {
-            enter(Step.WAIT_ATTENDANCE, SCREEN_TIMEOUT, 550);
+            enter(Step.WAIT_ATTENDANCE, SCREEN_TIMEOUT, 200);
             return;
         }
         if (!submitted && event) scrollDown();
-        retry(600);
+        retry(310);
     }
 
-    private void accountComplete(AttendanceStatus.Result result) {
+    private void accountComplete(AttendanceStatus.Result result, boolean onMyPage) {
         results.add(accountLabel() + " " + result.label);
         if (result.verified) confirmed++;
         if (accounts.isEmpty() || ++index >= accounts.size()) {
-            handler.postDelayed(() -> finish(null), 550);
+            handler.postDelayed(() -> finish(null), 150);
             return;
         }
         signedIn = false;
         dismissedLoginOptions = false;
-        enter(Step.OPEN_MY, SCREEN_TIMEOUT, 850);
+        retriedGuestLogin = false;
+        attendanceBackAttempts = 0;
+        enter(onMyPage ? Step.SEEK_LOGOUT : Step.RETURN_FROM_ATTENDANCE, SCREEN_TIMEOUT,
+                onMyPage ? 80 : 230);
+    }
+
+    private void returnFromAttendance(ScreenNodes screen) {
+        if (screen.hasMyPageHeading(height()) || screen.logoutButton(width(), height()) != null) {
+            enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
+            return;
+        }
+        if (screen.exact("이벤트") == null && !screen.contains("나의 출석일수")
+                && (screen.myTab(width(), height()) != null || screen.homeTab(width(), height()) != null)) {
+            enter(Step.OPEN_MY, SCREEN_TIMEOUT, 0);
+            return;
+        }
+        if (attendanceBackAttempts++ < 3) {
+            if (!click(screen.exact("뒤로가기", "뒤로 가기", "뒤로"))) {
+                performGlobalAction(GLOBAL_ACTION_BACK);
+            }
+        }
+        retry(550);
     }
 
     private String accountLabel() {
@@ -581,10 +1080,14 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         return switch (step) {
             case OPEN_MY -> "마이페이지 열기";
             case SEEK_LOGOUT, CONFIRM_LOGOUT, WAIT_LOGOUT -> "이전 계정 로그아웃";
-            case OPEN_LOGIN, FILL_LOGIN, SUBMIT_LOGIN, WAIT_LOGIN -> "로그인 확인";
+            case OPEN_LOGIN -> "로그인 화면 열기";
+            case FILL_LOGIN -> "로그인 정보 입력";
+            case SUBMIT_LOGIN -> "로그인 버튼 누르기";
+            case WAIT_LOGIN -> "로그인 응답 확인";
             case MANUAL_LOGIN -> "직접 로그인 대기";
             case OPEN_ATTENDANCE, SEEK_ATTENDANCE -> "출석 이벤트 찾기";
             case WAIT_ATTENDANCE -> "서버 출석 결과 확인";
+            case RETURN_FROM_ATTENDANCE -> "출석 후 마이페이지 복귀";
             case WAKE -> "화면 켜기";
             case FINISH -> "최근 앱 정리";
         };
@@ -596,6 +1099,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         if (interruption != null) results.add(accountLabel() + " · " + interruption);
         int total = Math.max(1, accounts.size());
         String summary = "출석 확인 " + confirmed + "/" + total + " · " + String.join(" / ", results);
+        preferences(this).edit().putString("last_result", summary)
+                .putLong("last_result_at", System.currentTimeMillis()).apply();
         step = Step.FINISH;
         Notifier.clearActionHint(this);
         accounts = Collections.emptyList();
@@ -604,10 +1109,21 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             finishDisplay(summary);
             return;
         }
-        recentScans = 0;
         recentTriedDismiss = false;
+        recentSwiped = false;
+        recentSwipeAttempts = 0;
+        removeOwnTasks();
+        if (performGlobalAction(GLOBAL_ACTION_HOME)) {
+            handler.postDelayed(() -> openRecentForCleanup(summary), 275);
+        } else {
+            openRecentForCleanup(summary);
+        }
+    }
+
+    private void openRecentForCleanup(String summary) {
+        recentsPollUntil = SystemClock.uptimeMillis() + 1_000;
         if (performGlobalAction(GLOBAL_ACTION_RECENTS)) {
-            handler.postDelayed(() -> dismissRecent(summary), 800);
+            handler.postDelayed(() -> dismissRecent(summary), 120);
         } else {
             finishDisplay(summary + " · 최근 앱을 열 수 없음");
         }
@@ -622,29 +1138,37 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 finishDisplay(summary);
                 return;
             }
-            if (card != null && !recentTriedDismiss) {
+            if (card != null && (!recentTriedDismiss || recentSwipeAttempts < 2
+                    && SystemClock.uptimeMillis() >= recentDismissUntil)) {
                 Rect box = ScreenNodes.bounds(card);
-                if (box.width() > width() * .2f && box.height() > height() * .25f
-                        && box.centerX() > width() * .20 && box.centerX() < width() * .80) {
-                    recentTriedDismiss = card.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
-                            || gesture(box.centerX(), box.centerY(), box.centerX(), height() * .05f, 425);
+                if (box.intersect(0, 0, width(), height())
+                        && box.width() > width() * .20f && box.height() > height() * .25f) {
+                    float startY = box.top + box.height() * .70f;
+                    recentSwiped = gesture(box.centerX(), startY, box.centerX(),
+                            height() * .10f, recentSwipeAttempts == 0 ? 260 : 360);
+                    if (recentSwiped) recentSwipeAttempts++;
+                    boolean dismissedByAction = !recentSwiped && !recentTriedDismiss
+                            && card.performAction(AccessibilityNodeInfo.ACTION_DISMISS);
+                    recentTriedDismiss = dismissedByAction || recentSwiped;
                     if (recentTriedDismiss) {
-                        handler.postDelayed(() -> dismissRecent(summary), 950);
+                        recentDismissUntil = SystemClock.uptimeMillis() + (recentSwiped ? 1_000 : 300);
+                        handler.postDelayed(() -> dismissRecent(summary), dismissedByAction ? 120
+                                : recentSwipeAttempts == 1 ? 320 : 420);
                         return;
                     }
                 }
             }
             if (recentTriedDismiss) {
+                if (SystemClock.uptimeMillis() < recentDismissUntil) {
+                    handler.postDelayed(() -> dismissRecent(summary), 100);
+                    return;
+                }
                 finishDisplay(summary + " · 이니스프리 최근 앱 제거 확인 필요");
                 return;
             }
-            if (recentScans >= 1 && recentScans <= 5) {
-                if (recentScans < 3) swipe(.25f, .59f, .79f, .59f, 400);
-                else swipe(.76f, .59f, .22f, .59f, 400);
-            }
         }
-        if (++recentScans <= 6) {
-            handler.postDelayed(() -> dismissRecent(summary), 550);
+        if (SystemClock.uptimeMillis() < (recentTriedDismiss ? recentDismissUntil : recentsPollUntil)) {
+            handler.postDelayed(() -> dismissRecent(summary), 100);
         } else {
             finishDisplay(summary + " · 이니스프리 최근 앱 카드 확인 필요");
         }
@@ -660,11 +1184,12 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 || home != null && home.getPackageName().equals(name);
         if (!supportedLauncher) return false;
         ScreenNodes screen = new ScreenNodes(root);
-        return screen.exact("모두 닫기", "모두 지우기", "Clear all") != null
+        return screen.exact("모두 닫기", "모두 지우기", "Clear all", "최근 실행한 앱이 없습니다",
+                "최근 사용한 앱이 없습니다", "최근 앱 없음", "No recent apps") != null
                 || screen.contains("고급 옵션, 이니스프리");
     }
 
-    private void finishDisplay(String summary) {
+    private void removeOwnTasks() {
         ActivityManager manager = getSystemService(ActivityManager.class);
         for (ActivityManager.AppTask task : manager.getAppTasks()) {
             ActivityManager.RecentTaskInfo info = task.getTaskInfo();
@@ -673,7 +1198,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 task.finishAndRemoveTask();
             }
         }
+    }
 
+    private void finishDisplay(String summary) {
+        removeOwnTasks();
         if (targetOpened && !restorePreviousApp()) performGlobalAction(GLOBAL_ACTION_HOME);
         handler.postDelayed(() -> {
             String message = summary;
@@ -684,7 +1212,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             releaseWakeLock();
             step = null;
             record(this, message);
-        }, 450);
+        }, restoreScreenOff ? 220 : 100);
     }
 
     private boolean restorePreviousApp() {

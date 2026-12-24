@@ -29,7 +29,8 @@ final class AttendanceStatus {
     static boolean isAlreadyCheckedLabel(CharSequence label) {
         if (label == null) return false;
         String compact = label.toString().replaceAll("[\\s\\p{Z}]+", "");
-        return compact.equals("체크완료!") || compact.equals("체크완료！");
+        String normalized = compact.replace('！', '!');
+        return normalized.equals("체크완료!") || normalized.equals("체크완료!내일또만나요!");
     }
 
     static Result confirmed(boolean submitted, boolean completionDialog, boolean completeButton,

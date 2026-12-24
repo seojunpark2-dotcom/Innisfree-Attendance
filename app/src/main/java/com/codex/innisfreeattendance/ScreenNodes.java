@@ -74,7 +74,8 @@ final class ScreenNodes {
 
     boolean hasMyPageHeading(int screenHeight) {
         for (AccessibilityNodeInfo node : visible) {
-            if (matches(node.getText(), "마이페이지", true)
+            if ((matches(node.getText(), "마이페이지", true)
+                    || matches(node.getContentDescription(), "마이페이지", true))
                     && bounds(node).centerY() < screenHeight * .4f) return true;
         }
         return false;
@@ -134,7 +135,28 @@ final class ScreenNodes {
         return null;
     }
 
+    AccessibilityNodeInfo deviceNoticeOptOut() {
+        if (!contains("기기 알림 설정을 켜주세요")) return null;
+        return exact("14일간 보지 않기", "14일간 보지않기");
+    }
+
+    AccessibilityNodeInfo startupNoticeOption() {
+        return exact("오늘 그만 보기", "오늘 하루 보지 않기", "오늘 하루 보지않기",
+                "오늘은 그만 보기", "오늘은 그만보기", "오늘 하루 그만 보기");
+    }
+
     AccessibilityNodeInfo startupClose(int screenWidth, int screenHeight) {
+        AccessibilityNodeInfo footerDismiss = startupNoticeOption();
+        if (footerDismiss != null) {
+            Rect footer = bounds(footerDismiss);
+            for (AccessibilityNodeInfo node : visible) {
+                if (!matches(node.getText(), "닫기", true)
+                        && !matches(node.getContentDescription(), "닫기", true)) continue;
+                Rect box = bounds(node);
+                if (box.centerX() > screenWidth * .75f && box.centerY() > screenHeight * .75f
+                        && Math.abs(box.centerY() - footer.centerY()) < screenHeight * .035f) return node;
+            }
+        }
         boolean knownPopup = exact("오늘 하루 보지 않기", "오늘은 그만 보기", "오늘은 그만보기",
                 "오늘 하루 그만 보기") != null;
         boolean home = homeTab(screenWidth, screenHeight) != null;
@@ -148,6 +170,10 @@ final class ScreenNodes {
                     && box.height() < screenHeight * .12f) return node;
         }
         return null;
+    }
+
+    boolean showsLoginPrompt() {
+        return contains("로그인이 필요한 서비스입니다") && contains("로그인 하시겠습니까", "로그인하시겠습니까");
     }
 
     AccessibilityNodeInfo loginButton(AccessibilityNodeInfo password) {

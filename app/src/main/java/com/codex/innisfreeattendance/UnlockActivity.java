@@ -58,9 +58,9 @@ public class UnlockActivity extends Activity {
         if (completed) return;
         completed = true;
         handler.removeCallbacksAndMessages(null);
-        AttendanceAccessibilityService.onSystemKeyguardDismissResult(dismissed);
         finishAndRemoveTask();
         overridePendingTransition(0, 0);
+        AttendanceAccessibilityService.onSystemKeyguardDismissResult(dismissed);
     }
 
     @Override

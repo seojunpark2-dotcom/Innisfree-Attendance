@@ -19,7 +19,8 @@ class AttendanceStatusCheck {
             }
         }
         System.out.println("Attendance confirmation matrix: 16 cases passed");
-        for (String label : new String[]{"체크 완료!", "체크\n완료！", " 체크 완료 ! "}) {
+        for (String label : new String[]{"체크 완료!", "체크\n완료！", " 체크 완료 ! ",
+                "체크 완료! 내일 또 만나요!", "체크 완료！\n내일 또 만나요！"}) {
             if (!AttendanceStatus.isAlreadyCheckedLabel(label)
                     || AttendanceStatus.confirmed(false, false, false,
                     AttendanceStatus.isAlreadyCheckedLabel(label)) != AttendanceStatus.Result.ALREADY) {
@@ -31,7 +32,7 @@ class AttendanceStatusCheck {
                 throw new AssertionError("Unexpected already checked: " + label);
             }
         }
-        System.out.println("Already checked label: 7 cases passed");
+        System.out.println("Already checked label: 9 cases passed");
         for (String label : new String[]{"로봇이 아닙니다", "인증번호를 입력해 주세요", "비밀번호가 일치하지 않습니다"}) {
             if (!AttendanceStatus.requiresLoginIntervention(label)) throw new AssertionError(label);
         }
