@@ -1,0 +1,23 @@
+{
+  "version": "1.0.11",
+  "versionCode": 12,
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "changeType": "patch",
+  "changes": "출석 후 뒤로가기 중복 방지, 로그인 알림과 출석 처리 속도 개선",
+  "commit": "c04fa1702e432ce8515dc44344567f02cf706968",
+  "tag": "v1.0.11",
+  "releasedAt": "2026-12-26T02:42:50Z",
+  "status": "published_with_filename_limitation",
+  "apkName": "innisfree-attendance-1.0.11.apk",
+  "filenameNote": "GitHub 한글 파일명 정규화로 영문 파일명 및 한글 표시 이름 사용",
+  "sha256": "2deb8144afd4c4d2c8c19824e8273247f79edfc246d19362de96a320afbe62e3",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.11",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.11/innisfree-attendance-1.0.11.apk",
+  "checks": [
+    "assembleRelease, lintRelease, Java 검사 2종, 코드 리뷰",
+    "v1.0.10 서명 일치",
+    "Latest, 태그 커밋, 재다운로드 SHA256 일치"
+  ],
+  "deviceVerification": "실기기 전환 및 속도 미검증"
+}
