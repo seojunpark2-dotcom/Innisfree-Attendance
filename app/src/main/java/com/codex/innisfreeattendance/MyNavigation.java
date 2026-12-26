@@ -3,6 +3,12 @@ package com.codex.innisfreeattendance;
 final class MyNavigation {
     private MyNavigation() {}
 
+    static boolean isLoginPrompt(String text, boolean hasConfirm) {
+        String compact = text.replaceAll("[\\s\\p{Z}]+", "");
+        return compact.contains("로그인하시겠습니까")
+                && (hasConfirm || compact.contains("로그인이필요한서비스입니다"));
+    }
+
     static boolean retryLogout(long elapsed, boolean stillSignedIn, boolean retried) {
         return stillSignedIn && !retried && elapsed >= 2200;
     }

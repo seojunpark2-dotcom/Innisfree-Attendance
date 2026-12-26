@@ -180,30 +180,29 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         long now = SystemClock.uptimeMillis();
         if (now >= deadline || (step != Step.CONFIRM_LOGOUT && now < loginPromptRetryAt)) return false;
         String text = event.getText().toString().replaceAll("[\\s\\p{Z}]+", "");
-        boolean logout = step == Step.CONFIRM_LOGOUT && text.contains("로그아웃하시겠습니까");
-        boolean login = step != Step.CONFIRM_LOGOUT
-                && text.contains("로그인이필요한서비스입니다") && text.contains("로그인하시겠습니까");
-        if (!logout && !login) return false;
+        boolean logout = step == Step.CONFIRM_LOGOUT;
+        if (logout ? !text.contains("로그아웃하시겠습니까")
+                : !MyNavigation.isLoginPrompt(text, false)) return false;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || !TARGET.contentEquals(root.getPackageName())
                 || root.getWindowId() != event.getWindowId()) return false;
-        if (!tapKnownConfirmation(logout ? LOGOUT_CONFIRM_X : .696f,
-                logout ? LOGOUT_CONFIRM_Y : .583f)) return false;
-        if (logout) advanceAfterLogoutTap();
-        else advanceAfterLoginPromptTap();
+        if (!logout) return tapLoginConfirmation(new ScreenNodes(root));
+        if (!tapKnownConfirmation(LOGOUT_CONFIRM_X, LOGOUT_CONFIRM_Y)) return false;
+        advanceAfterLogoutTap();
         return true;
     }
 
     private void checkVisibleLoginPrompt() {
         if (step != Step.OPEN_MY && step != Step.OPEN_LOGIN && step != Step.WAIT_LOGOUT
                 && step != Step.CONFIRM_LOGOUT) return;
+        if (SystemClock.uptimeMillis() >= deadline) return;
         if (step == Step.OPEN_LOGIN || step == Step.WAIT_LOGOUT) {
             if (SystemClock.uptimeMillis() < loginPromptRetryAt) return;
         }
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root != null && TARGET.contentEquals(root.getPackageName())) {
             if (step == Step.CONFIRM_LOGOUT && tryVisibleLogoutConfirmation(root)) return;
-            if (step != Step.CONFIRM_LOGOUT && tryVisibleLoginConfirmation(root)) return;
+
             ScreenNodes screen = new ScreenNodes(root);
             if (step == Step.OPEN_MY && dismissDeviceNotice(screen)) return;
             if (step == Step.CONFIRM_LOGOUT) {
@@ -212,20 +211,6 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 acceptLoginPrompt(screen);
             }
         }
-    }
-
-    private boolean tryVisibleLoginConfirmation(AccessibilityNodeInfo root) {
-        if (SystemClock.uptimeMillis() >= deadline) return false;
-        for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("로그인이 필요한 서비스입니다")) {
-            CharSequence value = node.getText() == null ? node.getContentDescription() : node.getText();
-            if (node.isVisibleToUser() && value != null
-                    && value.toString().replaceAll("[\\s\\p{Z}]+", "").contains("로그인하시겠습니까")
-                    && tapKnownConfirmation(.696f, .583f)) {
-                advanceAfterLoginPromptTap();
-                return true;
-            }
-        }
-        return false;
     }
 
     private boolean tryVisibleLogoutConfirmation(AccessibilityNodeInfo root) {
@@ -614,7 +599,12 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             retry(loginPromptRetryAt - now);
             return true;
         }
-        if (tapConfirmation(screen, .696f, .583f)) {
+        return tapLoginConfirmation(screen);
+    }
+
+    private boolean tapLoginConfirmation(ScreenNodes screen) {
+        AccessibilityNodeInfo confirm = screen.exact("확인");
+        if (confirm != null ? click(confirm) : tapKnownConfirmation(.696f, .583f)) {
             advanceAfterLoginPromptTap();
         } else {
             retry(150);
@@ -781,6 +771,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     }
 
     private void waitLogout(ScreenNodes screen) {
+        if (acceptLoginPrompt(screen)) return;
         if (showsLogoutPrompt(screen)) {
             if (SystemClock.uptimeMillis() >= loginPromptRetryAt) {
                 loginPromptRetryAt = SystemClock.uptimeMillis() + 300;

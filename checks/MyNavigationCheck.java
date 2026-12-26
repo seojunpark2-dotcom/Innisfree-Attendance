@@ -2,6 +2,12 @@ package com.codex.innisfreeattendance;
 
 class MyNavigationCheck {
     public static void main(String[] args) {
+        if (!MyNavigation.isLoginPrompt("로그인이 필요한 서비스입니다. 로그인 하시겠습니까?", false)
+                || !MyNavigation.isLoginPrompt("알림 로그인 이 필요합니다.\n로그인 하시겠습니까?", true)
+                || !MyNavigation.isLoginPrompt("로그인\u00a0하시겠습니까?", true)
+                || MyNavigation.isLoginPrompt("로그인하시겠습니까?", false)
+                || MyNavigation.isLoginPrompt("로그아웃 하시겠습니까?", true)
+                || MyNavigation.isLoginPrompt("로그인 오류", true)) throw new AssertionError("Login prompt");
         if (MyNavigation.retryLogout(900, true, false)
                 || MyNavigation.retryLogout(2600, true, true)
                 || MyNavigation.retryLogout(2600, false, false)

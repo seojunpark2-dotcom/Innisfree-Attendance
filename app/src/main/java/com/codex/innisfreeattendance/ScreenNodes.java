@@ -212,7 +212,12 @@ final class ScreenNodes {
     }
 
     boolean showsLoginPrompt() {
-        return contains("로그인이 필요한 서비스입니다") && contains("로그인 하시겠습니까", "로그인하시겠습니까");
+        StringBuilder labels = new StringBuilder();
+        for (AccessibilityNodeInfo node : visible) {
+            if (node.getText() != null) labels.append(node.getText());
+            if (node.getContentDescription() != null) labels.append(node.getContentDescription());
+        }
+        return MyNavigation.isLoginPrompt(labels.toString(), exact("확인") != null);
     }
 
     AccessibilityNodeInfo loginButton(AccessibilityNodeInfo password) {
