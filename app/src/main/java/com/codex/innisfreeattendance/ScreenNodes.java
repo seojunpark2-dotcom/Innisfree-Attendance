@@ -193,7 +193,10 @@ final class ScreenNodes {
                 .filter(node -> matches(node.getText(), "로그인", true)
                         || matches(node.getContentDescription(), "로그인", true))
                 .max(Comparator.comparingInt(node -> bounds(node).centerY()))
-                .orElse(null);
+                .orElseGet(() -> visible.stream()
+                        .filter(node -> MyNavigation.isGuestEntry(node.getText())
+                                || MyNavigation.isGuestEntry(node.getContentDescription()))
+                        .findFirst().orElse(null));
     }
 
     AccessibilityNodeInfo checkedOption(String label) {

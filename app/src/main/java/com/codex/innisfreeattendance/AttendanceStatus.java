@@ -1,6 +1,23 @@
 package com.codex.innisfreeattendance;
 
 final class AttendanceStatus {
+    static final int SCROLL_MS = 380;
+    static final int SCROLL_WAIT_MS = SCROLL_MS + 180;
+    private static final float MIN_VISIBLE_HEIGHT = .025f;
+    private static final float FIXED_BAR_MARGIN = .14f;
+
+    static boolean readyToTap(int previousY, int y, int height, int attempts, long elapsed) {
+        return previousY > 0 && Math.abs(previousY - y) <= height / 500
+                && (attempts == 0 || attempts == 1 && elapsed >= 1800);
+    }
+
+    static boolean canTap(int centerY, int visibleHeight, int screenHeight) {
+        // The WebView also reports clipped controls behind the fixed header and footer.
+        return visibleHeight >= screenHeight * MIN_VISIBLE_HEIGHT
+                && centerY > screenHeight * FIXED_BAR_MARGIN
+                && centerY < screenHeight * (1 - FIXED_BAR_MARGIN);
+    }
+
     enum Result {
         NEW("출석 완료", true),
         ALREADY("이미 출석", true),

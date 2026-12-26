@@ -2,6 +2,21 @@ package com.codex.innisfreeattendance;
 
 class AttendanceStatusCheck {
     public static void main(String[] args) {
+        if (AttendanceStatus.readyToTap(0, 2151, 3120, 0, 0)
+                || AttendanceStatus.readyToTap(2251, 2151, 3120, 0, 0)
+                || !AttendanceStatus.readyToTap(2152, 2151, 3120, 0, 0)
+                || AttendanceStatus.readyToTap(2151, 2151, 3120, 1, 500)
+                || !AttendanceStatus.readyToTap(2151, 2151, 3120, 1, 2000)
+                || AttendanceStatus.readyToTap(2151, 2151, 3120, 2, 5000)) {
+            throw new AssertionError("Tap only a stationary button, with at most one retry");
+        }
+        if (!AttendanceStatus.canTap(2151, 196, 3120)
+                || AttendanceStatus.canTap(149, 0, 3120)
+                || AttendanceStatus.canTap(2850, 196, 3120)
+                || AttendanceStatus.canTap(2151, 20, 3120)
+                || AttendanceStatus.SCROLL_WAIT_MS <= AttendanceStatus.SCROLL_MS) {
+            throw new AssertionError("Attendance button visibility or scroll timing");
+        }
         for (int mask = 0; mask < 16; mask++) {
             boolean submitted = (mask & 1) != 0;
             boolean popup = (mask & 2) != 0;
