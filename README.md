@@ -1,6 +1,4 @@
-**v1.0.8 정식 업데이트 준비 중**
-
-기존 설치본을 유지한 채 업데이트하려면 동일한 릴리스 키로 서명된 APK가 필요합니다.
+[이니스프리 자동 출석 APK v1.0.8 다운로드](https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.8/innisfree-attendance-1.0.8.apk)
 
 # 이니스프리 자동 출석
 
