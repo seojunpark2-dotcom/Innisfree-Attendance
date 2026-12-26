@@ -1,8 +1,8 @@
 package com.codex.innisfreeattendance;
 
 final class AttendanceStatus {
-    static final int SCROLL_MS = 380;
-    static final int SCROLL_WAIT_MS = SCROLL_MS + 180;
+    static final int SCROLL_MS = 260;
+    static final int SCROLL_WAIT_MS = SCROLL_MS + 120;
     private static final float MIN_VISIBLE_HEIGHT = .025f;
     private static final float FIXED_BAR_MARGIN = .14f;
 
@@ -14,8 +14,21 @@ final class AttendanceStatus {
     static boolean canTap(int centerY, int visibleHeight, int screenHeight) {
         // The WebView also reports clipped controls behind the fixed header and footer.
         return visibleHeight >= screenHeight * MIN_VISIBLE_HEIGHT
-                && centerY > screenHeight * FIXED_BAR_MARGIN
+                && inContentArea(centerY, screenHeight);
+    }
+
+    static boolean canClickControl(int centerY, int visibleHeight, int screenHeight) {
+        return visibleHeight > 0 && visibleHeight <= screenHeight / 5
+                && inContentArea(centerY, screenHeight);
+    }
+
+    private static boolean inContentArea(int centerY, int screenHeight) {
+        return centerY > screenHeight * FIXED_BAR_MARGIN
                 && centerY < screenHeight * (1 - FIXED_BAR_MARGIN);
+    }
+
+    static boolean isAttendanceButtonLabel(CharSequence label) {
+        return label != null && label.toString().replaceAll("[\\s\\p{Z}]+", "").equals("출석체크");
     }
 
     enum Result {

@@ -14,9 +14,23 @@ class AttendanceStatusCheck {
                 || AttendanceStatus.canTap(149, 0, 3120)
                 || AttendanceStatus.canTap(2850, 196, 3120)
                 || AttendanceStatus.canTap(2151, 20, 3120)
-                || AttendanceStatus.SCROLL_WAIT_MS <= AttendanceStatus.SCROLL_MS) {
+                || AttendanceStatus.SCROLL_WAIT_MS <= AttendanceStatus.SCROLL_MS
+                || AttendanceStatus.SCROLL_WAIT_MS > 400) {
             throw new AssertionError("Attendance button visibility or scroll timing");
         }
+        if (!AttendanceStatus.canClickControl(2151, 20, 3120)
+                || AttendanceStatus.canClickControl(2151, 0, 3120)
+                || AttendanceStatus.canClickControl(2151, 780, 3120)
+                || AttendanceStatus.canClickControl(149, 196, 3120)) {
+            throw new AssertionError("Accept short controls while rejecting containers and fixed bars");
+        }
+        for (String label : new String[]{"출석체크", "출석 체크", " 출석\n체크 ", "출석\u00a0체크"}) {
+            if (!AttendanceStatus.isAttendanceButtonLabel(label)) throw new AssertionError(label);
+        }
+        for (String label : new String[]{null, "출석체크 완료", "오늘 출석 체크 하셨어요?", "출석 이벤트"}) {
+            if (AttendanceStatus.isAttendanceButtonLabel(label)) throw new AssertionError(label);
+        }
+        System.out.println("Attendance button labels, bounds, and tap timing passed");
         for (int mask = 0; mask < 16; mask++) {
             boolean submitted = (mask & 1) != 0;
             boolean popup = (mask & 2) != 0;
