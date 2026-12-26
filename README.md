@@ -1,8 +1,6 @@
-[v1.0.8 테스트 APK 다운로드](https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.8-test/-.1.0.8.apk) · [출석 버튼 수정 내역](https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.8-test)
+**v1.0.8 정식 업데이트 준비 중**
 
-테스트 APK는 디버그 서명본입니다. 기존 정식 설치본의 업데이트에는 기존 릴리스 키로 서명된 APK가 필요합니다.
-
-[v1.0.7 정식 APK 다운로드](https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.7/innisfree-attendance-v1.0.7.apk)
+기존 설치본을 유지한 채 업데이트하려면 동일한 릴리스 키로 서명된 APK가 필요합니다.
 
 # 이니스프리 자동 출석
 
