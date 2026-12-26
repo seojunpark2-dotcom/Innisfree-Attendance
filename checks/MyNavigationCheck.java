@@ -2,6 +2,17 @@ package com.codex.innisfreeattendance;
 
 class MyNavigationCheck {
     public static void main(String[] args) {
+        if (MyNavigation.reopenLogin(899, false, false, false)
+                || !MyNavigation.reopenLogin(900, false, false, false)
+                || MyNavigation.reopenLogin(2500, true, false, false)
+                || MyNavigation.reopenLogin(2500, false, true, false)
+                || MyNavigation.reopenLogin(2500, false, false, true)) throw new AssertionError("Lost login form");
+        MyNavigation.LogoutPosition position = new MyNavigation.LogoutPosition();
+        if (position.stable(500, 820, 0) || position.stable(500, 600, 200)
+                || position.stable(500, 600, 379) || !position.stable(500, 601, 380)
+                || position.stable(510, 600, 500)) throw new AssertionError("Moving logout button");
+        position.reset();
+        if (position.stable(510, 600, 800)) throw new AssertionError("Stale logout button");
         MyNavigation.ReturnPath path = new MyNavigation.ReturnPath();
         for (int account = 0; account < 2; account++) {
             path.reset();

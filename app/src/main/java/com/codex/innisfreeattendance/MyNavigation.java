@@ -40,6 +40,27 @@ final class MyNavigation {
         return logoutVisible || memberGreeting || alreadyChecked;
     }
 
+    static boolean reopenLogin(long elapsed, boolean retried, boolean username, boolean password) {
+        return !retried && !username && !password && elapsed >= 900;
+    }
+
+    static final class LogoutPosition {
+        private int x, y;
+        private long since = -1;
+
+        void reset() { since = -1; }
+
+        boolean stable(int centerX, int centerY, long now) {
+            if (since < 0 || Math.abs(centerX - x) > 2 || Math.abs(centerY - y) > 2) {
+                x = centerX;
+                y = centerY;
+                since = now;
+                return false;
+            }
+            return now - since >= 180;
+        }
+    }
+
     static boolean retryLogout(long elapsed, boolean stillSignedIn, boolean retried) {
         return stillSignedIn && !retried && elapsed >= 2200;
     }
