@@ -76,6 +76,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private long deadline;
     private int index;
     private int confirmed;
+    private boolean attendancePageSeen;
     private int attendanceY;
     private int attendanceTaps;
     private long lastAttendanceTap;
@@ -441,6 +442,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         step = next;
         if (next == Step.SEEK_ATTENDANCE) {
+            attendancePageSeen = false;
             attendanceY = 0;
             attendanceTaps = 0;
         }
@@ -984,11 +986,11 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             accountComplete(AttendanceStatus.Result.ALREADY, screen.hasMyPageHeading(height()));
             return;
         }
-        if (click(screen.exact("오늘 출석 체크 하셨어요?"))) {
-            enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 140);
+        if (screen.contains("나의 출석일수") && screen.exact("이벤트") != null) {
+            enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 0);
             return;
         }
-        if (screen.contains("나의 출석일수") && screen.exact("이벤트") != null) {
+        if (click(screen.exact("오늘 출석 체크 하셨어요?"))) {
             enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 0);
             return;
         }
@@ -1016,10 +1018,11 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             waitForHuman();
             return;
         }
-        boolean event = screen.contains("나의 출석일수") || screen.exact("이벤트") != null;
+        attendancePageSeen = screen.contains("나의 출석일수") || screen.exact("이벤트") != null
+                || attendancePageSeen && !screen.hasMyPageHeading(height());
         boolean submitted = step == Step.WAIT_ATTENDANCE;
         boolean completionDialog = screen.exact("출석체크 완료", "출석 체크 완료") != null;
-        boolean completeButton = event && screen.exact("출석완료", "출석 완료") != null;
+        boolean completeButton = attendancePageSeen && screen.exact("출석완료", "출석 완료") != null;
         boolean already = screen.showsAlreadyCheckedLabel()
                 || screen.contains("이미 출석체크", "이미 출석 체크", "이미 출석하셨");
         AttendanceStatus.Result result = AttendanceStatus.confirmed(
@@ -1029,34 +1032,40 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             accountComplete(result, screen.hasMyPageHeading(height()));
             return;
         }
-        if (event && screen.exact("확인", "취소") == null && tryAttendanceTap(screen)) return;
+        boolean canInteract = attendancePageSeen && screen.exact("확인", "취소") == null;
+        if (canInteract && tryAttendanceTap(screen)) return;
         attendanceY = 0;
-        if (!submitted && event && screen.exact("확인", "취소") == null) {
+        if (!submitted && canInteract) {
             swipe(.51f, .73f, .51f, .49f, AttendanceStatus.SCROLL_MS);
             retry(AttendanceStatus.SCROLL_WAIT_MS);
             return;
         }
-        retry(150);
+        retry(submitted ? 150 : 75);
     }
 
     private boolean tryAttendanceTap(ScreenNodes screen) {
-        AccessibilityNodeInfo button = screen.exact("출석체크", "출석 체크");
-        if (button == null || !button.isEnabled() || !TARGET.contentEquals(button.getPackageName())) return false;
-        Rect box = ScreenNodes.bounds(button);
-        int height = height();
-        if (!AttendanceStatus.canTap(box.centerY(), box.height(), height)) return false;
+        DisplayMetrics display = metrics();
+        ScreenNodes.AttendanceControl control = screen.attendanceControl(
+                TARGET, display.widthPixels, display.heightPixels);
+        if (control == null) return false;
+        Rect box = control.bounds();
         long now = SystemClock.uptimeMillis();
-        boolean ready = AttendanceStatus.readyToTap(attendanceY, box.centerY(), height,
-                attendanceTaps, now - lastAttendanceTap);
+        boolean clicked = attendanceTaps == 0 && control.action() != null
+                && control.action().performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        if (!clicked && !AttendanceStatus.canTap(
+                box.centerY(), box.height(), display.heightPixels)) return false;
+        boolean readyForGesture = AttendanceStatus.readyToTap(attendanceY, box.centerY(),
+                display.heightPixels, attendanceTaps, now - lastAttendanceTap);
         attendanceY = box.centerY();
-        if (ready && gesture(box.centerX(), attendanceY, box.centerX(), attendanceY, 65)) {
+        if (clicked || readyForGesture
+                && gesture(box.centerX(), attendanceY, box.centerX(), attendanceY, 65)) {
             lastAttendanceTap = now;
             if (++attendanceTaps == 1) {
-                enter(Step.WAIT_ATTENDANCE, SCREEN_TIMEOUT, 140);
+                enter(Step.WAIT_ATTENDANCE, SCREEN_TIMEOUT, 90);
                 return true;
             }
         }
-        retry(attendanceTaps == 0 ? 90 : 170);
+        retry(attendanceTaps == 0 ? 65 : 170);
         return true;
     }
 

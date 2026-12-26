@@ -2,6 +2,7 @@ package com.codex.innisfreeattendance;
 
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import java.util.ArrayDeque;
@@ -34,6 +35,36 @@ final class ScreenNodes {
             }
         }
         return null;
+    }
+
+    record AttendanceControl(AccessibilityNodeInfo action, Rect bounds) {}
+
+    AttendanceControl attendanceControl(String packageName, int screenWidth, int screenHeight) {
+        AttendanceControl fallback = null;
+        for (AccessibilityNodeInfo label : visible) {
+            if (!label.isEnabled() || !TextUtils.equals(packageName, label.getPackageName())
+                    || !(AttendanceStatus.isAttendanceButtonLabel(label.getText())
+                    || AttendanceStatus.isAttendanceButtonLabel(label.getContentDescription()))) continue;
+
+            Rect labelBox = bounds(label);
+            if (labelBox.centerX() <= 0 || labelBox.centerX() >= screenWidth) continue;
+            AccessibilityNodeInfo control = label;
+            for (int depth = 0; control != null && depth < 3; depth++, control = control.getParent()) {
+                if (!control.isEnabled() || !TextUtils.equals(packageName, control.getPackageName())) break;
+                Rect box = bounds(control);
+                if (control.isVisibleToUser() && control.isClickable()
+                        && box.contains(labelBox.centerX(), labelBox.centerY())
+                        && box.centerX() > 0 && box.centerX() < screenWidth
+                        && AttendanceStatus.canClickControl(box.centerY(), box.height(), screenHeight)) {
+                    return new AttendanceControl(control, box);
+                }
+            }
+            if (fallback == null
+                    && AttendanceStatus.canTap(labelBox.centerY(), labelBox.height(), screenHeight)) {
+                fallback = new AttendanceControl(null, labelBox);
+            }
+        }
+        return fallback;
     }
 
     AccessibilityNodeInfo logoutButton(int width, int height) {
