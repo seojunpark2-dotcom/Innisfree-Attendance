@@ -1,0 +1,18 @@
+{
+  "version": "1.0.7",
+  "versionCode": 8,
+  "changeType": "patch",
+  "commit": "d89bbf41163511dad52b92d0de36a67383a785ae",
+  "tag": "v1.0.7",
+  "releasedAt": "2026-12-26T01:35:38Z",
+  "status": "verified",
+  "apkName": "innisfree-attendance-v1.0.7.apk",
+  "sha256": "f4d68f830376193e02a0d7de7f67ec02ad2b3869924f1053a8dfeb32f785f14e",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.7/innisfree-attendance-v1.0.7.apk",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.7",
+  "checks": [
+    "빌드, 린트, 코드 리뷰",
+    "Latest 및 APK와 SHA256 재다운로드 일치"
+  ],
+  "deviceVerification": "최종 APK에서 이미 출석 2/2를 두 차례 확인. 최종본 신규 등록은 미검증."
+}
