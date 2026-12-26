@@ -1,4 +1,4 @@
-[이니스프리 자동 출석 APK v1.0.11 다운로드](https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.11/innisfree-attendance-1.0.11.apk)
+[이니스프리 자동 출석 APK v1.0.12 다운로드](https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.12/innisfree-attendance-1.0.12.apk)
 
 # 이니스프리 자동 출석
 
