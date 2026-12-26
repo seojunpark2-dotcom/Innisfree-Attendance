@@ -96,6 +96,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private long nextMyTapAt;
     private boolean triedStartupClose;
     private boolean triedOpenMyTap;
+    private long unknownMySince;
     private boolean triedNoticeOptOut;
     private int attendanceBackAttempts;
     private boolean restoreScreenOff;
@@ -425,6 +426,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             triedStartupClose = false;
             triedNoticeOptOut = false;
             triedOpenMyTap = false;
+            unknownMySince = 0;
         }
         step = next;
         if (next == Step.SEEK_ATTENDANCE) {
@@ -495,20 +497,21 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
 
         boolean onMyPage = screen.hasMyPageHeading(height());
+        if (!onMyPage || screen.loginEntry() != null) unknownMySince = 0;
+        else if (unknownMySince == 0) unknownMySince = SystemClock.uptimeMillis();
         if (!onMyPage && screen.startupNoticeOption() != null && dismissStartupNotice(screen)) {
             retry(130);
             return;
         }
-        if (!onMyPage && !triedOpenMyTap && screen.homeTab(width(), height()) != null
+        if (!onMyPage && !triedOpenMyTap
                 && tapMyFromStartup(screen)) {
             triedOpenMyTap = true;
             retry(180);
             return;
         }
         // The account already present at startup is not one we have verified for this run.
-        if (!signedIn && onMyPage && (screen.contains("멤버시네요")
-                || screen.showsAlreadyCheckedLabel()
-                || screen.attendanceBanner() != null)) {
+        if (!signedIn && MyNavigation.startupAccountKnown(screen.logoutButton(width(), height()) != null,
+                onMyPage && screen.contains("멤버시네요"), onMyPage && screen.showsAlreadyCheckedLabel())) {
             enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
         }
@@ -529,11 +532,12 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         } else if (screen.attendanceBanner() != null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
-        } else if (screen.logoutButton(width(), height()) != null
-                || onMyPage && screen.loginEntry() == null) {
+        } else if (signedIn && (screen.logoutButton(width(), height()) != null
+                || onMyPage && screen.loginEntry() == null)
+                || MyNavigation.inspectUnknownAccount(unknownMySince, SystemClock.uptimeMillis())) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
-        } else if (onMyPage && click(screen.loginEntry())) {
+        } else if ((onMyPage || triedOpenMyTap) && click(screen.loginEntry())) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 450);
             return;
         } else if (!onMyPage) {
@@ -663,6 +667,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         int screenHeight = height();
         AccessibilityNodeInfo tab = screen.myTab(screenWidth, screenHeight);
         AccessibilityNodeInfo home = screen.homeTab(screenWidth, screenHeight);
+        if (tab != null && !triedOpenMyTap && step == Step.OPEN_MY && click(tab)) return true;
         if ((home != null || tab != null) && screenHeight >= screenWidth * 2.05f
                 && screenHeight <= screenWidth * 2.28f) {
             float x = screenWidth * (1297f / 1440f);

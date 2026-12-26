@@ -9,6 +9,14 @@ final class MyNavigation {
                 && (hasConfirm || compact.contains("로그인이필요한서비스입니다"));
     }
 
+    static boolean inspectUnknownAccount(long visibleSince, long now) {
+        return visibleSince > 0 && now - visibleSince >= 2500;
+    }
+
+    static boolean startupAccountKnown(boolean logoutVisible, boolean memberGreeting, boolean alreadyChecked) {
+        return logoutVisible || memberGreeting || alreadyChecked;
+    }
+
     static boolean retryLogout(long elapsed, boolean stillSignedIn, boolean retried) {
         return stillSignedIn && !retried && elapsed >= 2200;
     }
@@ -20,6 +28,7 @@ final class MyNavigation {
     static boolean isMyTabLabel(CharSequence label) {
         if (label == null) return false;
         String compact = label.toString().replaceAll("[\\s\\p{Z}]+", "");
+        compact = compact.replaceFirst("(버튼|탭)$", "");
         return compact.equals("마이페이지") || compact.equals("마이") || compact.equalsIgnoreCase("MY");
     }
 }
