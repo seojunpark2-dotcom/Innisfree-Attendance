@@ -3,6 +3,29 @@ package com.codex.innisfreeattendance;
 final class MyNavigation {
     private MyNavigation() {}
 
+    enum Action { BACK, WAIT, MY_TAB, LOGOUT }
+
+    static final class ReturnPath {
+        private long sentAt = -1;
+        private boolean tappedMy;
+
+        void reset() { sentAt = -1; tappedMy = false; }
+
+        void myTapped() { tappedMy = true; }
+
+        void sendBack(long now, java.util.function.BooleanSupplier button,
+                      java.util.function.BooleanSupplier system) {
+            if (sentAt < 0 && !tappedMy && (button.getAsBoolean() || system.getAsBoolean())) sentAt = now;
+        }
+
+        Action next(long now, boolean myPage, boolean tabsOnly) {
+            if (myPage) return Action.LOGOUT;
+            if (tappedMy) return Action.WAIT;
+            if (tabsOnly && (sentAt < 0 || now - sentAt >= 1500)) return Action.MY_TAB;
+            return sentAt < 0 ? Action.BACK : Action.WAIT;
+        }
+    }
+
     static boolean isLoginPrompt(String text, boolean hasConfirm) {
         String compact = text.replaceAll("[\\s\\p{Z}]+", "");
         return compact.contains("로그인하시겠습니까")

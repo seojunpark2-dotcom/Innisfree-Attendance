@@ -2,6 +2,33 @@ package com.codex.innisfreeattendance;
 
 class MyNavigationCheck {
     public static void main(String[] args) {
+        MyNavigation.ReturnPath path = new MyNavigation.ReturnPath();
+        for (int account = 0; account < 2; account++) {
+            path.reset();
+            if (path.next(100, false, false) != MyNavigation.Action.BACK) throw new AssertionError("First Back");
+            path.sendBack(50, () -> false, () -> false);
+            if (path.next(80, false, false) != MyNavigation.Action.BACK) throw new AssertionError("Rejected");
+            boolean buttonWorks = account == 0;
+            int[] calls = {0, 0};
+            for (int i = 0; i < 3; i++) {
+                path.sendBack(100, () -> { calls[0]++; return buttonWorks; },
+                        () -> { calls[1]++; return true; });
+            }
+            if (calls[0] != 1 || calls[1] != (buttonWorks ? 0 : 1)) throw new AssertionError("Duplicate Back");
+            for (int ms : new int[]{500, 900, 1300, 3100, 9000}) {
+                if (path.next(ms, false, false) != MyNavigation.Action.WAIT) throw new AssertionError("Repeated Back");
+            }
+            if (path.next(500, false, true) != MyNavigation.Action.WAIT
+                    || path.next(3100, false, true) != MyNavigation.Action.MY_TAB
+                    || path.next(3500, true, true) != MyNavigation.Action.LOGOUT) throw new AssertionError("Return");
+        }
+        path.reset();
+        if (path.next(100, true, false) != MyNavigation.Action.LOGOUT
+                || path.next(100, false, true) != MyNavigation.Action.MY_TAB) throw new AssertionError("Already returned");
+        path.myTapped();
+        if (path.next(3000, false, false) != MyNavigation.Action.WAIT
+                || path.next(4000, false, true) != MyNavigation.Action.WAIT
+                || path.next(4100, true, false) != MyNavigation.Action.LOGOUT) throw new AssertionError("Tab recovery");
         if (!MyNavigation.isLoginPrompt("로그인이 필요한 서비스입니다. 로그인 하시겠습니까?", false)
                 || !MyNavigation.isLoginPrompt("알림 로그인 이 필요합니다.\n로그인 하시겠습니까?", true)
                 || !MyNavigation.isLoginPrompt("로그인\u00a0하시겠습니까?", true)

@@ -98,7 +98,8 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private boolean triedOpenMyTap;
     private long unknownMySince;
     private boolean triedNoticeOptOut;
-    private int attendanceBackAttempts;
+    private long nextCompletionConfirm;
+    private final MyNavigation.ReturnPath returnPath = new MyNavigation.ReturnPath();
     private boolean restoreScreenOff;
     private String previousPackage;
     private View cover;
@@ -187,7 +188,17 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null || !TARGET.contentEquals(root.getPackageName())
                 || root.getWindowId() != event.getWindowId()) return false;
-        if (!logout) return tapLoginConfirmation(new ScreenNodes(root));
+        if (!logout) {
+            for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByText("확인")) {
+                if (node.isVisibleToUser() && node.isEnabled()
+                        && (android.text.TextUtils.equals("확인", node.getText()) || android.text.TextUtils.equals("확인", node.getContentDescription()))
+                        && click(node)) {
+                    advanceAfterLoginPromptTap();
+                    return true;
+                }
+            }
+            return tapLoginConfirmation(new ScreenNodes(root));
+        }
         if (!tapKnownConfirmation(LOGOUT_CONFIRM_X, LOGOUT_CONFIRM_Y)) return false;
         advanceAfterLogoutTap();
         return true;
@@ -618,7 +629,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
 
     private void advanceAfterLoginPromptTap() {
         loginPromptRetryAt = SystemClock.uptimeMillis() + 260;
-        if (step != Step.OPEN_LOGIN) enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 80);
+        if (step != Step.OPEN_LOGIN) enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 50);
         else retry(110);
     }
 
@@ -825,7 +836,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 && !screen.hasMyPageHeading(height()) && tapMyTab(screen)) {
             nextMyTapAt = SystemClock.uptimeMillis() + 480;
         }
-        retry(opened ? 160 : 95);
+        retry(opened ? 100 : 65);
     }
 
     private void fillLogin(ScreenNodes screen) {
@@ -954,7 +965,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                     click(button);
                 }
             }
-            retry(140);
+            retry(100);
             return;
         }
         if (!screen.hasMyPageHeading(height())) {
@@ -1054,7 +1065,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             retry(AttendanceStatus.SCROLL_WAIT_MS);
             return;
         }
-        retry(submitted ? 150 : 75);
+        retry(submitted ? 80 : 60);
     }
 
     private boolean tryAttendanceTap(ScreenNodes screen) {
@@ -1075,11 +1086,11 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 && gesture(box.centerX(), attendanceY, box.centerX(), attendanceY, 65)) {
             lastAttendanceTap = now;
             if (++attendanceTaps == 1) {
-                enter(Step.WAIT_ATTENDANCE, SCREEN_TIMEOUT, 90);
+                enter(Step.WAIT_ATTENDANCE, SCREEN_TIMEOUT, 65);
                 return true;
             }
         }
-        retry(attendanceTaps == 0 ? 65 : 170);
+        retry(attendanceTaps == 0 ? 50 : 85);
         return true;
     }
 
@@ -1093,27 +1104,45 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         signedIn = false;
         dismissedLoginOptions = false;
         retriedGuestLogin = false;
-        attendanceBackAttempts = 0;
+        returnPath.reset();
+        nextCompletionConfirm = SystemClock.uptimeMillis() + 350;
         enter(onMyPage ? Step.SEEK_LOGOUT : Step.RETURN_FROM_ATTENDANCE, SCREEN_TIMEOUT,
                 onMyPage ? 50 : 150);
     }
 
     private void returnFromAttendance(ScreenNodes screen) {
-        if (screen.hasMyPageHeading(height()) || screen.logoutButton(width(), height()) != null) {
-            enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
-            return;
-        }
-        if (screen.exact("이벤트") == null && !screen.contains("나의 출석일수")
-                && (screen.myTab(width(), height()) != null || screen.homeTab(width(), height()) != null)) {
-            enter(Step.OPEN_MY, SCREEN_TIMEOUT, 0);
-            return;
-        }
-        if (attendanceBackAttempts++ < 3) {
-            if (!click(screen.exact("뒤로가기", "뒤로 가기", "뒤로"))) {
-                performGlobalAction(GLOBAL_ACTION_BACK);
+        AccessibilityNodeInfo confirm = screen.exact("확인");
+        if (confirm != null && (screen.exact("출석체크 완료", "출석 체크 완료") != null
+                || screen.contains("이미 출석체크", "이미 출석 체크", "이미 출석하셨")
+                || screen.showsAlreadyCheckedLabel())) {
+            long time = SystemClock.uptimeMillis();
+            if (time >= nextCompletionConfirm) {
+                click(confirm);
+                nextCompletionConfirm = time + 450;
             }
+            retry(85);
+            return;
         }
-        retry(400);
+        boolean myPage = screen.hasMyPageHeading(height()) || screen.logoutButton(width(), height()) != null;
+        boolean tabsOnly = !myPage && screen.exact("이벤트") == null && !screen.contains("나의 출석일수")
+                && (screen.myTab(width(), height()) != null || screen.homeTab(width(), height()) != null);
+        long now = SystemClock.uptimeMillis();
+        switch (returnPath.next(now, myPage, tabsOnly)) {
+            case LOGOUT -> {
+                enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
+                return;
+            }
+            case BACK -> {
+                returnPath.sendBack(now, () -> click(screen.exact("뒤로가기", "뒤로 가기", "뒤로")),
+                        () -> performGlobalAction(GLOBAL_ACTION_BACK));
+            }
+            case MY_TAB -> {
+                // Stay in this step so a stale event page cannot trigger OPEN_MY's Back action.
+                if (tapMyTab(screen)) returnPath.myTapped();
+            }
+            case WAIT -> { }
+        }
+        retry(100);
     }
 
     private String accountLabel() {
