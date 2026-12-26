@@ -2,6 +2,23 @@ package com.codex.innisfreeattendance;
 
 class AttendanceStatusCheck {
     public static void main(String[] args) {
+        for (String label : new String[]{"지금 출석 하셨어요?", "오늘 출석 체크 하셨어요?",
+                "출석 하셨어요?", "지금\n출석체크\u00a0하셨어요？", "오늘출석하셨어요", "출석 체크 하셨어요? 버튼"}) {
+            if (!AttendanceStatus.isAttendanceBanner(label)
+                    || AttendanceStatus.isAttendanceButtonLabel(label)) throw new AssertionError(label);
+        }
+        for (String label : new String[]{null, "출석체크", "이미 출석하셨습니다.", "출석체크 완료",
+                "출석 이벤트", "로그인 하셨어요?", "출석 하셨어요? 다른 이벤트"}) {
+            if (AttendanceStatus.isAttendanceBanner(label)) throw new AssertionError(label);
+        }
+        AttendanceStatus.BannerRetry retry = new AttendanceStatus.BannerRetry();
+        retry.start(100);
+        if (retry.take(1899) || !retry.take(1900) || retry.take(4000) || !retry.pending()) {
+            throw new AssertionError("Retry once after 1800 ms, then wait for navigation");
+        }
+        retry.start(5000);
+        retry.clear();
+        if (retry.pending() || retry.take(7000)) throw new AssertionError("Cancel on navigation");
         if (AttendanceStatus.readyToTap(0, 2151, 3120, 0, 0)
                 || AttendanceStatus.readyToTap(2251, 2151, 3120, 0, 0)
                 || !AttendanceStatus.readyToTap(2152, 2151, 3120, 0, 0)

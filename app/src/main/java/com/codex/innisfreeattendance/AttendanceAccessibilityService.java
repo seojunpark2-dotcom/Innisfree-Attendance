@@ -76,6 +76,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private long deadline;
     private int index;
     private int confirmed;
+    private final AttendanceStatus.BannerRetry bannerRetry = new AttendanceStatus.BannerRetry();
     private boolean attendancePageSeen;
     private int attendanceY;
     private int attendanceTaps;
@@ -442,6 +443,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         step = next;
         if (next == Step.SEEK_ATTENDANCE) {
+            bannerRetry.clear();
             attendancePageSeen = false;
             attendanceY = 0;
             attendanceTaps = 0;
@@ -521,7 +523,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         // The account already present at startup is not one we have verified for this run.
         if (!signedIn && onMyPage && (screen.contains("멤버시네요")
                 || screen.showsAlreadyCheckedLabel()
-                || screen.exact("오늘 출석 체크 하셨어요?") != null)) {
+                || screen.attendanceBanner() != null)) {
             enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
         }
@@ -539,7 +541,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         } else if (screen.exact("이벤트") != null
                 && (screen.contains("나의 출석일수") || screen.showsAlreadyCheckedLabel())) {
             performGlobalAction(GLOBAL_ACTION_BACK);
-        } else if (screen.exact("오늘 출석 체크 하셨어요?") != null) {
+        } else if (screen.attendanceBanner() != null) {
             enter(signedIn ? Step.OPEN_ATTENDANCE : Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
             return;
         } else if (screen.logoutButton(width(), height()) != null
@@ -720,7 +722,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         if (screen.hasMyPageHeading(height()) && !screen.contains("멤버시네요")
                 && !screen.showsAlreadyCheckedLabel()
-                && screen.exact("오늘 출석 체크 하셨어요?") == null
+                && screen.attendanceBanner() == null
                 && click(screen.loginEntry())) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 270);
             return;
@@ -761,7 +763,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 tapLogoutControl(logout);
                 nextLogoutTapAt = SystemClock.uptimeMillis() + 340;
             } else if (logout == null && (screen.byId("loginid") != null || screen.loginEntry() != null
-                    && screen.exact("오늘 출석 체크 하셨어요?") == null)) {
+                    && screen.attendanceBanner() == null)) {
                 enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
                 return;
             } else if (usedLogoutCoordinate && logout == null
@@ -789,7 +791,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         boolean logoutVisible = screen.logoutButton(width(), height()) != null;
         boolean stillSignedIn = logoutVisible || screen.showsAlreadyCheckedLabel()
-                || screen.exact("오늘 출석 체크 하셨어요?") != null;
+                || screen.attendanceBanner() != null;
         if (MyNavigation.retryLogout(SystemClock.uptimeMillis() - (deadline - SCREEN_TIMEOUT),
                 stillSignedIn, retriedLogout)) {
             enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
@@ -798,7 +800,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         }
         if (!stillSignedIn
                 && !screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까")
-                && screen.exact("오늘 출석 체크 하셨어요?") == null) {
+                && screen.attendanceBanner() == null) {
             if (screen.byId("loginid") != null || screen.loginEntry() != null) {
                 enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
                 return;
@@ -919,7 +921,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 && screen.loginButton(passwordField) != null;
         boolean attendancePage = screen.exact("이벤트") != null && screen.contains("나의 출석일수");
         boolean loggedIn = !formVisible && (screen.showsAlreadyCheckedLabel() || attendancePage
-                || screen.exact("오늘 출석 체크 하셨어요?") != null
+                || screen.attendanceBanner() != null
                 || screen.hasMyPageHeading(height()) && screen.contains("멤버시네요")
                 || screen.logoutButton(width(), height()) != null);
         if (!loggedIn && screen.requiresLoginIntervention()) {
@@ -990,8 +992,9 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 0);
             return;
         }
-        if (click(screen.exact("오늘 출석 체크 하셨어요?"))) {
+        if (click(screen.attendanceBanner())) {
             enter(Step.SEEK_ATTENDANCE, SCREEN_TIMEOUT, 0);
+            bannerRetry.start(SystemClock.uptimeMillis());
             return;
         }
         if (screen.byId("loginid") != null) {
@@ -1018,8 +1021,11 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             waitForHuman();
             return;
         }
-        attendancePageSeen = screen.contains("나의 출석일수") || screen.exact("이벤트") != null
-                || attendancePageSeen && !screen.hasMyPageHeading(height());
+        boolean hasDays = screen.contains("나의 출석일수");
+        AccessibilityNodeInfo banner = bannerRetry.pending() && !hasDays ? screen.attendanceBanner() : null;
+        attendancePageSeen = banner == null && (hasDays || screen.exact("이벤트") != null
+                || attendancePageSeen && !screen.hasMyPageHeading(height()));
+        if (attendancePageSeen) bannerRetry.clear();
         boolean submitted = step == Step.WAIT_ATTENDANCE;
         boolean completionDialog = screen.exact("출석체크 완료", "출석 체크 완료") != null;
         boolean completeButton = attendancePageSeen && screen.exact("출석완료", "출석 완료") != null;
@@ -1030,6 +1036,18 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         if (result != null) {
             if (completionDialog || already) click(screen.exact("확인"));
             accountComplete(result, screen.hasMyPageHeading(height()));
+            return;
+        }
+        // A WebView can accept ACTION_CLICK without following the banner link.
+        if (banner != null) {
+            Rect box = ScreenNodes.bounds(banner);
+            if (TARGET.contentEquals(banner.getPackageName()) && screen.exact("확인", "취소") == null
+                    && box.centerX() > 0 && box.centerX() < width()
+                    && AttendanceStatus.canClickControl(box.centerY(), box.height(), height())
+                    && bannerRetry.take(SystemClock.uptimeMillis())) {
+                gesture(box.centerX(), box.centerY(), box.centerX(), box.centerY(), 65);
+            }
+            retry(180);
             return;
         }
         boolean canInteract = attendancePageSeen && screen.exact("확인", "취소") == null;

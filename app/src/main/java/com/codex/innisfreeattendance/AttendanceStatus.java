@@ -27,6 +27,29 @@ final class AttendanceStatus {
                 && centerY < screenHeight * (1 - FIXED_BAR_MARGIN);
     }
 
+    private static final java.util.regex.Pattern BANNER = java.util.regex.Pattern.compile(
+            "(?:오늘|지금)?출석(?:체크)?하셨어요[?？]?(?:버튼|링크)?");
+
+    static boolean isAttendanceBanner(CharSequence label) {
+        if (label == null) return false;
+        String compact = label.toString().replaceAll("[\\s\\p{Z}\\u200B]+", "");
+        return BANNER.matcher(compact).matches();
+    }
+
+    static final class BannerRetry {
+        private long retryAt;
+
+        void start(long now) { retryAt = now + 1800; }
+        void clear() { retryAt = 0; }
+        boolean pending() { return retryAt != 0; }
+
+        boolean take(long now) {
+            if (retryAt <= 0 || now < retryAt) return false;
+            retryAt = -1; // Still on My Page, but the single retry has been consumed.
+            return true;
+        }
+    }
+
     static boolean isAttendanceButtonLabel(CharSequence label) {
         return label != null && label.toString().replaceAll("[\\s\\p{Z}]+", "").equals("출석체크");
     }

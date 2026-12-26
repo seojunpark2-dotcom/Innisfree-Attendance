@@ -95,6 +95,14 @@ final class ScreenNodes {
         return false;
     }
 
+    AccessibilityNodeInfo attendanceBanner() {
+        for (AccessibilityNodeInfo node : visible) {
+            if (node.isEnabled() && (AttendanceStatus.isAttendanceBanner(node.getText())
+                    || AttendanceStatus.isAttendanceBanner(node.getContentDescription()))) return node;
+        }
+        return null;
+    }
+
     boolean showsAlreadyCheckedLabel() {
         for (AccessibilityNodeInfo node : visible) {
             if (AttendanceStatus.isAlreadyCheckedLabel(node.getText())
