@@ -2,15 +2,44 @@ package com.codex.innisfreeattendance;
 
 class MyNavigationCheck {
     public static void main(String[] args) {
+        MyNavigation.PageSettle settle = new MyNavigation.PageSettle();
+        settle.start(0);
+        if (settle.ready(780, 100) || settle.ready(780, 1399)
+                || settle.ready(692, 1400) || settle.ready(692, 2199)
+                || !settle.ready(692, 2200)) throw new AssertionError("Page repositioned");
+        settle.start(10000);
+        if (settle.ready(780, 10100) || !settle.ready(780, 11400))
+            throw new AssertionError("Stable order heading should release the swipe early");
+        settle.start(20000);
+        if (settle.ready(0, 23999) || !settle.ready(0, 24000))
+            throw new AssertionError("Missing order heading");
+        if (MyNavigation.shouldScroll(false, false, 0, 1552)
+                || !MyNavigation.shouldScroll(true, false, 0, 1552)
+                || MyNavigation.shouldScroll(true, true, 0, 1552)
+                || MyNavigation.shouldScroll(true, false, 626, 1552)
+                || !MyNavigation.shouldScroll(true, false, 1455, 1552)
+                || MyNavigation.shouldScroll(true, true, 1455, 1552))
+            throw new AssertionError("Scroll once only on My Page without logout");
+        if (!MyNavigation.logoutTarget(518, 626, 720, 1552, 698)
+                || !MyNavigation.logoutTarget(510, 674, 720, 1552, 698)
+                || MyNavigation.logoutTarget(510, 675, 720, 1552, 698)
+                || MyNavigation.logoutTarget(510, 698, 720, 1552, 698)
+                || MyNavigation.logoutTarget(510, 1400, 720, 1552, 0))
+            throw new AssertionError("Reject employee row and navigation bar");
+        if (!MyNavigation.measuredFooter(534, 685, 720, 1544)
+                || !MyNavigation.measuredFooter(518, 626, 720, 1544)
+                || MyNavigation.measuredFooter(518, 920, 720, 1544)
+                || MyNavigation.measuredFooter(534, 685, 1080, 2400))
+            throw new AssertionError("Only correct the measured footer layout");
         if (MyNavigation.reopenLogin(899, false, false, false)
                 || !MyNavigation.reopenLogin(900, false, false, false)
                 || MyNavigation.reopenLogin(2500, true, false, false)
                 || MyNavigation.reopenLogin(2500, false, true, false)
                 || MyNavigation.reopenLogin(2500, false, false, true)) throw new AssertionError("Lost login form");
-        MyNavigation.LogoutPosition position = new MyNavigation.LogoutPosition();
+        AttendanceStatus.ButtonPosition position = new AttendanceStatus.ButtonPosition(600);
         if (position.stable(500, 820, 0) || position.stable(500, 600, 200)
-                || position.stable(500, 600, 379) || !position.stable(500, 601, 380)
-                || position.stable(510, 600, 500)) throw new AssertionError("Moving logout button");
+                || position.stable(500, 600, 799) || !position.stable(500, 601, 800)
+                || position.stable(510, 600, 900)) throw new AssertionError("Moving logout button");
         position.reset();
         if (position.stable(510, 600, 800)) throw new AssertionError("Stale logout button");
         MyNavigation.ReturnPath path = new MyNavigation.ReturnPath();
@@ -40,6 +69,18 @@ class MyNavigationCheck {
         if (path.next(3000, false, false) != MyNavigation.Action.WAIT
                 || path.next(4000, false, true) != MyNavigation.Action.WAIT
                 || path.next(4100, true, false) != MyNavigation.Action.LOGOUT) throw new AssertionError("Tab recovery");
+        if (!MyNavigation.pageEvent("마이페이지") || !MyNavigation.pageEvent("멤버시네요")
+                || !MyNavigation.pageEvent("오늘 출석") || MyNavigation.pageEvent("추천상품"))
+            throw new AssertionError("Wake the login poll only on relevant changes");
+        if (!MyNavigation.confirmButton(true, true, 511, 896, 720, 1544)
+                || MyNavigation.confirmButton(false, true, 511, 896, 720, 1544)
+                || MyNavigation.confirmButton(true, false, 511, 896, 720, 1544)
+                || MyNavigation.confirmButton(true, true, 211, 896, 720, 1544)
+                || MyNavigation.confirmButton(true, true, 511, 1440, 720, 1544))
+            throw new AssertionError("Confirmation window and geometry");
+        if (!MyNavigation.isLogoutPrompt("알림 로그 아웃 하시겠습니까?")
+                || MyNavigation.isLogoutPrompt("로그인 하시겠습니까?")
+                || MyNavigation.isLogoutPrompt("로그아웃")) throw new AssertionError("Logout prompt");
         if (!MyNavigation.isLoginPrompt("로그인이 필요한 서비스입니다. 로그인 하시겠습니까?", false)
                 || !MyNavigation.isLoginPrompt("알림 로그인 이 필요합니다.\n로그인 하시겠습니까?", true)
                 || !MyNavigation.isLoginPrompt("로그인\u00a0하시겠습니까?", true)

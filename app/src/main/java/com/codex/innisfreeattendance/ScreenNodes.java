@@ -80,7 +80,7 @@ final class ScreenNodes {
         return best;
     }
 
-    private static boolean isLogoutLabel(CharSequence value) {
+    static boolean isLogoutLabel(CharSequence value) {
         return value != null && value.toString().replaceAll("[\\s\\p{Z}]+", "").equals("로그아웃");
     }
 

@@ -11,6 +11,12 @@ class AttendanceStatusCheck {
                 "출석 이벤트", "로그인 하셨어요?", "출석 하셨어요? 다른 이벤트"}) {
             if (AttendanceStatus.isAttendanceBanner(label)) throw new AssertionError(label);
         }
+        AttendanceStatus.ButtonPosition position = new AttendanceStatus.ButtonPosition(650);
+        if (position.stable(360, 1240, 0) || position.stable(360, 1180, 200)
+                || position.stable(360, 1180, 849) || !position.stable(360, 1180, 850)
+                || position.stable(365, 1180, 900)) throw new AssertionError("Moving event button");
+        position.reset();
+        if (position.stable(365, 1180, 2200)) throw new AssertionError("Reappeared button");
         AttendanceStatus.BannerRetry retry = new AttendanceStatus.BannerRetry();
         retry.start(100);
         if (retry.take(1899) || !retry.take(1900) || retry.take(4000) || !retry.pending()) {
@@ -24,8 +30,10 @@ class AttendanceStatusCheck {
                 || !AttendanceStatus.readyToTap(2152, 2151, 3120, 0, 0)
                 || AttendanceStatus.readyToTap(2151, 2151, 3120, 1, 500)
                 || !AttendanceStatus.readyToTap(2151, 2151, 3120, 1, 2000)
-                || AttendanceStatus.readyToTap(2151, 2151, 3120, 2, 5000)) {
-            throw new AssertionError("Tap only a stationary button, with at most one retry");
+                || AttendanceStatus.readyToTap(2151, 2151, 3120, 2, 5000)
+                || !AttendanceStatus.readyToTap(2151, 2151, 3120, 2, 8000)
+                || AttendanceStatus.readyToTap(2151, 2151, 3120, 3, 10000)) {
+            throw new AssertionError("Tap only a stationary button, with at most two retries");
         }
         if (!AttendanceStatus.canTap(2151, 196, 3120)
                 || AttendanceStatus.canTap(149, 0, 3120)

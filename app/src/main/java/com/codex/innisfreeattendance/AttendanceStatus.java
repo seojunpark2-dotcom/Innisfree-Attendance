@@ -6,9 +6,29 @@ final class AttendanceStatus {
     private static final float MIN_VISIBLE_HEIGHT = .025f;
     private static final float FIXED_BAR_MARGIN = .14f;
 
+    static final class ButtonPosition {
+        private final long delay;
+        ButtonPosition(long delay) { this.delay = delay; }
+        private int x, y;
+        private long since = -1;
+
+        void reset() { since = -1; }
+
+        boolean stable(int centerX, int centerY, long now) {
+            if (since < 0 || Math.abs(centerX - x) > 2 || Math.abs(centerY - y) > 2) {
+                x = centerX;
+                y = centerY;
+                since = now;
+                return false;
+            }
+            return now - since >= delay;
+        }
+    }
+
     static boolean readyToTap(int previousY, int y, int height, int attempts, long elapsed) {
         return previousY > 0 && Math.abs(previousY - y) <= height / 500
-                && (attempts == 0 || attempts == 1 && elapsed >= 1800);
+                && (attempts == 0 || attempts == 1 && elapsed >= 1800
+                || attempts == 2 && elapsed >= 8000);
     }
 
     static boolean canTap(int centerY, int visibleHeight, int screenHeight) {

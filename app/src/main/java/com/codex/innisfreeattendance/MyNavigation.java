@@ -5,6 +5,39 @@ final class MyNavigation {
 
     enum Action { BACK, WAIT, MY_TAB, LOGOUT }
 
+    static final class PageSettle {
+        private long started, changed;
+        private int orderY;
+
+        void start(long now) {
+            started = changed = now;
+            orderY = 0;
+        }
+
+        boolean ready(int y, long now) {
+            if (Math.abs(orderY - y) > 2) {
+                changed = now;
+                orderY = y;
+            }
+            return now - started >= (y > 0 ? 1400 : 4000) && now - changed >= 800;
+        }
+    }
+
+    static boolean shouldScroll(boolean myPage, boolean scrolled, int logoutY, int height) {
+        return myPage && !scrolled && (logoutY == 0 || logoutY >= height * .85f);
+    }
+
+    static boolean measuredFooter(int x, int y, int width, int height) {
+        // The 720x1544 WebView sometimes retains pre-layout bounds over the employee row.
+        return width == 720 && height == 1544
+                && x >= 510 && x <= 538 && y >= 620 && y <= 685;
+    }
+
+    static boolean logoutTarget(int x, int y, int width, int height, int employeeY) {
+        return x > 0 && x < width && y > height * .10f && y < height * .85f
+                && (employeeY == 0 || y < employeeY - height * .015f);
+    }
+
     static final class ReturnPath {
         private long sentAt = -1;
         private boolean tappedMy;
@@ -26,6 +59,19 @@ final class MyNavigation {
         }
     }
 
+    static boolean pageEvent(String text) {
+        return text.contains("마이페이지") || text.contains("멤버시네요") || text.contains("출석");
+    }
+
+    static boolean confirmButton(boolean sameWindow, boolean enabled, int x, int y, int w, int h) {
+        return sameWindow && enabled && x > w * .55f && x < w && y > h * .44f && y < h * .71f;
+    }
+
+    static boolean isLogoutPrompt(String text) {
+        String compact = text.replaceAll("[\\s\\p{Z}]+", "");
+        return compact.contains("로그아웃하시겠습니까");
+    }
+
     static boolean isLoginPrompt(String text, boolean hasConfirm) {
         String compact = text.replaceAll("[\\s\\p{Z}]+", "");
         return compact.contains("로그인하시겠습니까")
@@ -42,23 +88,6 @@ final class MyNavigation {
 
     static boolean reopenLogin(long elapsed, boolean retried, boolean username, boolean password) {
         return !retried && !username && !password && elapsed >= 900;
-    }
-
-    static final class LogoutPosition {
-        private int x, y;
-        private long since = -1;
-
-        void reset() { since = -1; }
-
-        boolean stable(int centerX, int centerY, long now) {
-            if (since < 0 || Math.abs(centerX - x) > 2 || Math.abs(centerY - y) > 2) {
-                x = centerX;
-                y = centerY;
-                since = now;
-                return false;
-            }
-            return now - since >= 180;
-        }
     }
 
     static boolean retryLogout(long elapsed, boolean stillSignedIn, boolean retried) {
