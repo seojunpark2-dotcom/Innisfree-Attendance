@@ -1,0 +1,20 @@
+{
+  "version": "1.0.14",
+  "versionCode": 15,
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "changeType": "patch",
+  "changes": "계정 전환 및 출석 버튼 오류 수정과 대기 시간 단축. 시험판 코드 14 이후 코드 15 사용",
+  "commit": "d4730c8e2ba2ea00c27d4b0fafae8ad899b5ca28",
+  "publishedAt": "2026-12-28T04:02:44Z",
+  "status": "verified",
+  "apk": "innisfree-attendance-1.0.14.apk",
+  "sha256": "9ad8c59660fb1ed27abb2baac0ff911a1fafc073c2e0dc1914d89c4f9a71d325",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.14",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.14/innisfree-attendance-1.0.14.apk",
+  "checks": [
+    "Java 검사 3종, 서명 빌드, Lint 경고 2건, 코드 검토",
+    "기존 인증서 일치, Latest 및 태그 검증, 재다운로드 SHA256 일치"
+  ],
+  "deviceVerification": "이미 출석 상태 확인. 최종판 신규 출석은 미검증"
+}
