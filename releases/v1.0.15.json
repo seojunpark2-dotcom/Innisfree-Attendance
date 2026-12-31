@@ -1,0 +1,23 @@
+{
+  "version": "1.0.15",
+  "versionCode": 16,
+  "appName": "이니스프리 자동 출석",
+  "applicationId": "com.codex.innisfreeattendance",
+  "changeType": "patch",
+  "changes": "로그아웃 스크롤 누락과 계정 전환 지연 복구, 확인창 우선 검사, 시간 초과 단계 구분",
+  "commit": "397dd57ba4b2e66777210a8de12fbe4a0a41ee06",
+  "tag": "v1.0.15",
+  "publishedAt": "2026-12-31T07:22:40Z",
+  "status": "verified",
+  "apk": "innisfree-attendance-1.0.15.apk",
+  "filenameNote": "GitHub 파일명 정규화로 영문 파일명을 사용합니다. 표시 이름은 이니스프리 자동 출석 - 1.0.15.apk입니다.",
+  "sha256": "903d0f1db057a05371b549b49c5880c03e4e51757e863d6c901e629908f097e3",
+  "releaseUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/tag/v1.0.15",
+  "apkUrl": "https://github.com/seojunpark2-dotcom/Innisfree-Attendance/releases/download/v1.0.15/innisfree-attendance-1.0.15.apk",
+  "checks": [
+    "Java 검사 3종, Gradle test, 서명 빌드, Lint 오류 0건 및 경고 2건, 코드 리뷰 통과",
+    "기존 인증서와 일치, APK 패키지와 버전 확인, Latest와 태그 커밋 확인",
+    "GitHub 재다운로드 APK의 SHA256이 로컬 APK 및 원격 체크섬 파일과 일치"
+  ],
+  "deviceVerification": "기존 앱 업데이트 후 수동 실행에서 로그아웃 스크롤 누락을 재현해 복구를 확인했습니다. 화면을 끈 상태에서 예약 실행으로 모든 계정의 기출석 상태를 확인했습니다. 새 버전에서 다음 날 신규 출석은 미검증입니다."
+}
