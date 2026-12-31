@@ -55,6 +55,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private final Runnable poll = this::process;
     private long nextRefresh;
     private long nextDialogCheck;
+    private long promptStarted;
     private boolean readingDialog;
     private int generation;
     private long loginPromptRetryAt;
@@ -65,7 +66,6 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private boolean usedLoginCoordinate;
     private boolean usedLogoutCoordinate;
     private final AttendanceStatus.ButtonPosition logoutPosition = new AttendanceStatus.ButtonPosition(600);
-    private long nextLogoutTapAt;
     private long recentsPollUntil;
     private long recentDismissUntil;
     private final Runnable retryScheduled = this::startWhenIdle;
@@ -97,8 +97,9 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private boolean signedIn;
     private boolean dismissedLoginOptions;
     private final MyNavigation.PageSettle pageSettle = new MyNavigation.PageSettle();
-    private boolean logoutScrolled;
-    private boolean retriedLogout;
+    private final MyNavigation.LogoutAttempt logoutAttempt = new MyNavigation.LogoutAttempt();
+    private final MyNavigation.SwitchRecovery switchRecovery = new MyNavigation.SwitchRecovery();
+    private long stepStarted;
     private long logoutScrollSettlesAt;
     private boolean hidLoginKeyboard;
     private boolean retriedGuestLogin;
@@ -259,6 +260,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         previousPackage = root == null || root.getPackageName() == null ? null : root.getPackageName().toString();
         index = 0;
+        switchRecovery.reset();
         confirmed = 0;
         results.clear();
 
@@ -362,14 +364,16 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private void enter(Step next, long timeout, long delay) {
         generation++;
         nextDialogCheck = 0;
+        stepStarted = SystemClock.uptimeMillis();
+        promptStarted = next == Step.CONFIRM_LOGOUT || next == Step.OPEN_LOGIN && step == Step.WAIT_LOGOUT
+                ? stepStarted : -1;
         if (next == Step.CONFIRM_LOGOUT) {
             usedLogoutCoordinate = false;
         }
         if (next == Step.FILL_LOGIN || next == Step.WAIT_LOGOUT) usedLoginCoordinate = false;
         if (next == Step.SEEK_LOGOUT) {
-            retriedLogout = false;
+            logoutAttempt.start(step == Step.WAIT_LOGOUT || step == Step.CONFIRM_LOGOUT);
             logoutPosition.reset();
-            if (step != Step.WAIT_LOGOUT) logoutScrolled = false;
             pageSettle.start(SystemClock.uptimeMillis());
             logoutScrollSettlesAt = 0;
             timeout = 40_000;
@@ -398,7 +402,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             attendanceY = 0;
             attendanceTaps = 0;
         }
-        deadline = SystemClock.uptimeMillis() + timeout;
+        deadline = stepStarted + timeout;
         retry(delay);
     }
 
@@ -446,11 +450,19 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                     && !readingDialog && now >= nextDialogCheck && width() == 720 && height() == 1544) {
                 checkDialog(root.getWindowId(), now);
             }
+            // A whole WebView read can block the main thread longer than a screenshot is valid.
+            if (DialogPixels.preferPrompt(now, promptStarted, nextDialogCheck)) {
+                if (!readingDialog && fastConfirmation(root)) return;
+                retry(65);
+                return;
+            }
             if (fastConfirmation(root)) return;
         }
         ScreenNodes screen = new ScreenNodes(root);
         if (SystemClock.uptimeMillis() - now > 500)
             android.util.Log.d("InniStep", "READ " + step + " " + (SystemClock.uptimeMillis() - now));
+        if ((step == Step.SEEK_LOGOUT || step == Step.CONFIRM_LOGOUT || step == Step.WAIT_LOGOUT
+                || step == Step.OPEN_LOGIN) && recoverAccountSwitch(screen, root.getWindowId())) return;
         switch (step) {
             case OPEN_MY -> openMy(screen);
             case SEEK_LOGOUT -> seekLogout(screen);
@@ -465,6 +477,27 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             case RETURN_FROM_ATTENDANCE -> returnFromAttendance(screen);
             default -> retry(500);
         }
+    }
+
+    private boolean recoverAccountSwitch(ScreenNodes screen, int window) {
+        long elapsed = SystemClock.uptimeMillis() - stepStarted;
+        if (!switchRecovery.ready(elapsed) || accounts.isEmpty() || signedIn || reopenedLogin || retriedGuestLogin
+                || screen.showsLoginPrompt() || showsLogoutPrompt(screen)) return false;
+        AccessibilityNodeInfo active = getRootInActiveWindow();
+        Intent target = getPackageManager().getLaunchIntentForPackage(TARGET);
+        if (target == null || active == null || !TARGET.contentEquals(active.getPackageName())
+                || active.getWindowId() != window || getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+            retry(250);
+            return true;
+        }
+        if (!switchRecovery.take(elapsed, screen.byId("loginid") != null || screen.byId("loginpassword") != null,
+                screen.requiresLoginIntervention())) return false;
+        // Restart only the shop's screen. Keep the pending account and all confirmed results.
+        android.util.Log.d("InniStep", "RECOVER " + step);
+        usedLoginCoordinate = false;
+        loginNavigationAfter = loginPromptRetryAt = 0;
+        launchTarget(target.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        return true;
     }
 
     private void openMy(ScreenNodes screen) {
@@ -683,6 +716,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             }
             retry(65);
         }
+        promptStarted = -1;
     }
 
     private boolean tapKnownConfirmation(float x, float y) {
@@ -763,6 +797,10 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             return;
         }
         if (acceptLoginPrompt(screen)) return;
+        if (showsLogoutPrompt(screen)) {
+            enter(Step.CONFIRM_LOGOUT, SCREEN_TIMEOUT, 0);
+            return;
+        }
         if (screen.byId("loginid") != null && screen.byId("loginpassword") != null) {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
             return;
@@ -774,8 +812,11 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             return;
         }
         if (logout == null) logoutPosition.reset();
+        if (screen.exact("확인", "취소") != null) {
+            retry(100);
+            return;
+        }
         if (logout != null && stableLogout(logout, now) && tapLogoutControl(screen, logout)) {
-            nextLogoutTapAt = SystemClock.uptimeMillis() + 5500;
             enter(Step.CONFIRM_LOGOUT, SCREEN_TIMEOUT, 55);
             return;
         }
@@ -786,16 +827,17 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 270);
             return;
         }
-        if (MyNavigation.shouldScroll(screen.hasMyPageHeading(height()), logoutScrolled,
-                logout == null ? 0 : ScreenNodes.bounds(logout).centerY(), height())) {
-            AccessibilityNodeInfo order = screen.exact("주문내역", "주문 내역");
+        AccessibilityNodeInfo order = screen.exact("주문내역", "주문 내역");
+        if (logoutAttempt.shouldScroll(screen.hasMyPageHeading(height()),
+                logout == null ? 0 : ScreenNodes.bounds(logout).centerY(), height(), order != null, now)) {
             if (!pageSettle.ready(order == null ? 0 : ScreenNodes.bounds(order).centerY(), now)) {
                 retry(120);
                 return;
             }
             float x = width() * .42f;
             if (gesture(x, height() * .76f, x, height() * .15f, 155)) {
-                logoutScrolled = true;
+                logoutAttempt.scrolled(SystemClock.uptimeMillis());
+                logoutPosition.reset();
                 logoutScrollSettlesAt = SystemClock.uptimeMillis() + 550;
                 android.util.Log.d("InniStep", "LOGOUT_SCROLL");
                 retry(550);
@@ -840,16 +882,14 @@ public class AttendanceAccessibilityService extends AccessibilityService {
                 return;
             }
         } else {
-            AccessibilityNodeInfo logout = screen.logoutButton(width(), height());
-            if (logout == null) logoutPosition.reset();
-            if (logout != null && SystemClock.uptimeMillis() >= nextLogoutTapAt) {
-                if (stableLogout(logout, SystemClock.uptimeMillis())) tapLogoutControl(screen, logout);
-                nextLogoutTapAt = SystemClock.uptimeMillis() + 5500;
-            } else if (logout == null && (screen.byId("loginid") != null || screen.loginEntry() != null
+            if (acceptLoginPrompt(screen)) return;
+            boolean logoutVisible = screen.logoutButton(width(), height()) != null;
+            if (retryStalledLogout(screen, logoutVisible)) return;
+            if (!logoutVisible && (screen.byId("loginid") != null || screen.loginEntry() != null
                     && screen.attendanceBanner() == null)) {
                 enter(Step.OPEN_LOGIN, SCREEN_TIMEOUT, 0);
                 return;
-            } else if (usedLogoutCoordinate && logout == null
+            } else if (!logoutVisible
                     && !screen.hasMyPageHeading(height()) && screen.homeTab(width(), height()) != null) {
                 enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 0);
                 return;
@@ -861,6 +901,15 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private void advanceAfterLogoutTap() {
         loginPromptRetryAt = SystemClock.uptimeMillis() + 280;
         enter(Step.WAIT_LOGOUT, SCREEN_TIMEOUT, 95);
+    }
+
+    private boolean retryStalledLogout(ScreenNodes screen, boolean stillSignedIn) {
+        long elapsed = SystemClock.uptimeMillis() - stepStarted;
+        if (!logoutAttempt.retryLogout(elapsed, stillSignedIn)
+                || screen.exact("확인", "취소") != null) return false;
+        android.util.Log.d("InniStep", "RETRY " + step);
+        enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
+        return true;
     }
 
     private void waitLogout(ScreenNodes screen) {
@@ -876,12 +925,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
         boolean logoutVisible = screen.logoutButton(width(), height()) != null;
         boolean stillSignedIn = logoutVisible || screen.showsAlreadyCheckedLabel()
                 || screen.attendanceBanner() != null;
-        if (MyNavigation.retryLogout(SystemClock.uptimeMillis() - (deadline - SCREEN_TIMEOUT),
-                stillSignedIn, retriedLogout)) {
-            enter(Step.SEEK_LOGOUT, SCREEN_TIMEOUT, 0);
-            retriedLogout = true;
-            return;
-        }
+        if (retryStalledLogout(screen, stillSignedIn)) return;
         if (!stillSignedIn
                 && !screen.contains("로그아웃 하시겠습니까", "로그아웃하시겠습니까", "로그 아웃 하시겠습니까")
                 && screen.attendanceBanner() == null) {
@@ -898,6 +942,11 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     }
 
     private void openLogin(ScreenNodes screen) {
+        if (screen.requiresLoginIntervention()) {
+            waitForHuman();
+            return;
+        }
+        if (dismissDeviceNotice(screen)) return;
         if (acceptLoginPrompt(screen)) return;
         if (screen.byId("loginid") != null && screen.byId("loginpassword") != null) {
             if (accounts.isEmpty()) waitForHuman();
@@ -1225,6 +1274,7 @@ public class AttendanceAccessibilityService extends AccessibilityService {
             return;
         }
         signedIn = false;
+        switchRecovery.reset();
         dismissedLoginOptions = false;
         retriedGuestLogin = false;
         reopenedLogin = false;
@@ -1277,7 +1327,9 @@ public class AttendanceAccessibilityService extends AccessibilityService {
     private String stepDescription() {
         return switch (step) {
             case OPEN_MY -> "마이페이지 열기";
-            case SEEK_LOGOUT, CONFIRM_LOGOUT, WAIT_LOGOUT -> "이전 계정 로그아웃";
+            case SEEK_LOGOUT -> "이전 계정 로그아웃 버튼 찾기";
+            case CONFIRM_LOGOUT -> "이전 계정 로그아웃 확인창";
+            case WAIT_LOGOUT -> "이전 계정 로그아웃 후 화면 전환";
             case OPEN_LOGIN -> "로그인 화면 열기";
             case FILL_LOGIN -> "로그인 정보 입력";
             case SUBMIT_LOGIN -> "로그인 버튼 누르기";

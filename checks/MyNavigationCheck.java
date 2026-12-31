@@ -13,13 +13,44 @@ class MyNavigationCheck {
         settle.start(20000);
         if (settle.ready(0, 23999) || !settle.ready(0, 24000))
             throw new AssertionError("Missing order heading");
-        if (MyNavigation.shouldScroll(false, false, 0, 1552)
-                || !MyNavigation.shouldScroll(true, false, 0, 1552)
-                || MyNavigation.shouldScroll(true, true, 0, 1552)
-                || MyNavigation.shouldScroll(true, false, 626, 1552)
-                || !MyNavigation.shouldScroll(true, false, 1455, 1552)
-                || MyNavigation.shouldScroll(true, true, 1455, 1552))
-            throw new AssertionError("Scroll once only on My Page without logout");
+        MyNavigation.LogoutAttempt attempt = new MyNavigation.LogoutAttempt();
+        for (int account = 0; account < 3; account++) {
+            attempt.start(false);
+            if (attempt.shouldScroll(false, 0, 1544, true, 0)
+                    || attempt.shouldScroll(true, 626, 1544, true, 0)
+                    || !attempt.shouldScroll(true, 1455, 1544, true, 0)
+                    || !attempt.shouldScroll(true, 0, 1544, false, 0))
+                throw new AssertionError("Scroll only on My Page without reachable logout");
+            attempt.scrolled(100);
+            if (attempt.shouldScroll(true, 0, 1544, true, 1899)
+                    || attempt.shouldScroll(true, 0, 1544, false, 2000)
+                    || attempt.shouldScroll(false, 0, 1544, true, 2000)
+                    || attempt.shouldScroll(true, 626, 1544, true, 2000)
+                    || !attempt.shouldScroll(true, 0, 1544, true, 1900)
+                    || !attempt.shouldScroll(true, 1455, 1544, false, 2000))
+                throw new AssertionError("A dropped scroll must recover only with page evidence");
+            attempt.scrolled(2000);
+            if (attempt.shouldScroll(true, 0, 1544, true, 5000)
+                    || attempt.retryLogout(5000, true)) throw new AssertionError("Unbounded logout retries");
+        }
+        attempt.start(false);
+        attempt.scrolled(0);
+        if (attempt.retryLogout(1799, true) || attempt.retryLogout(2600, false)
+                || !attempt.retryLogout(1800, true)) throw new AssertionError("Logout retry");
+        attempt.start(true);
+        if (!attempt.shouldScroll(true, 0, 1544, true, 3000)
+                || attempt.retryLogout(5000, true)) throw new AssertionError("Re-entered at top after logout");
+        attempt.scrolled(3000);
+        if (attempt.shouldScroll(true, 0, 1544, true, 6000)) throw new AssertionError("Repeated recovery");
+        MyNavigation.SwitchRecovery recovery = new MyNavigation.SwitchRecovery();
+        for (int account = 0; account < 3; account++) {
+            recovery.reset();
+            if (recovery.take(7999, false, false) || recovery.take(8000, true, false)
+                    || recovery.take(9000, false, true))
+                throw new AssertionError("Do not restart an active login or verification");
+            if (!recovery.take(9000, false, false) || recovery.take(35000, false, false))
+                throw new AssertionError("Recover a stuck transition just once per account");
+        }
         if (!MyNavigation.logoutTarget(518, 626, 720, 1552, 698)
                 || !MyNavigation.logoutTarget(510, 674, 720, 1552, 698)
                 || MyNavigation.logoutTarget(510, 675, 720, 1552, 698)
@@ -94,10 +125,6 @@ class MyNavigationCheck {
                 || !MyNavigation.startupAccountKnown(true, false, false)
                 || !MyNavigation.startupAccountKnown(false, true, false)
                 || !MyNavigation.startupAccountKnown(false, false, true)) throw new AssertionError("Startup state");
-        if (MyNavigation.retryLogout(900, true, false)
-                || MyNavigation.retryLogout(2600, true, true)
-                || MyNavigation.retryLogout(2600, false, false)
-                || !MyNavigation.retryLogout(2600, true, false)) throw new AssertionError("Logout retry");
         if (!MyNavigation.isGuestEntry("로그인 / 회원가입")
                 || !MyNavigation.isGuestEntry("로그인/회원가입")
                 || MyNavigation.isGuestEntry("간편회원가입")

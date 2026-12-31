@@ -13,6 +13,11 @@ final class DialogPixels {
 
     static int center(boolean logout) { return logout ? 877 : 896; }
 
+    static boolean preferPrompt(long now, long started, long nextCheck) {
+        // A failed capture backs off for 1200 ms. Fall through to accessibility immediately.
+        return started >= 0 && now - started < 900 && nextCheck > 0 && nextCheck - now <= 225;
+    }
+
     static boolean matches(Pixel frame, boolean logout) {
         int cy = center(logout);
         for (int dy = -35; dy <= 35; dy += 35) {

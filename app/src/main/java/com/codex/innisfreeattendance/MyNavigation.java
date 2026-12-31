@@ -5,6 +5,20 @@ final class MyNavigation {
 
     enum Action { BACK, WAIT, MY_TAB, LOGOUT }
 
+    static final class SwitchRecovery {
+        private boolean used;
+
+        void reset() { used = false; }
+
+        boolean ready(long elapsed) { return !used && elapsed >= 8000; }
+
+        boolean take(long elapsed, boolean loginField, boolean intervention) {
+            if (!ready(elapsed) || loginField || intervention) return false;
+            used = true;
+            return true;
+        }
+    }
+
     static final class PageSettle {
         private long started, changed;
         private int orderY;
@@ -23,8 +37,30 @@ final class MyNavigation {
         }
     }
 
-    static boolean shouldScroll(boolean myPage, boolean scrolled, int logoutY, int height) {
-        return myPage && !scrolled && (logoutY == 0 || logoutY >= height * .85f);
+    static final class LogoutAttempt {
+        private boolean retried;
+        private long scrolledAt;
+
+        void start(boolean retry) {
+            retried = retry;
+            scrolledAt = -1;
+        }
+
+        boolean shouldScroll(boolean myPage, int logoutY, int height, boolean topVisible, long now) {
+            boolean clipped = logoutY >= height * .85f;
+            if (!myPage || logoutY != 0 && !clipped) return false;
+            // A dispatched swipe can be lost while the WebView is still laying out the page.
+            return scrolledAt < 0 || retryLogout(now - scrolledAt, topVisible || clipped);
+        }
+
+        void scrolled(long now) {
+            if (scrolledAt >= 0) retried = true;
+            scrolledAt = now;
+        }
+
+        boolean retryLogout(long elapsed, boolean stillSignedIn) {
+            return stillSignedIn && !retried && elapsed >= 1800;
+        }
     }
 
     static boolean measuredFooter(int x, int y, int width, int height) {
@@ -88,10 +124,6 @@ final class MyNavigation {
 
     static boolean reopenLogin(long elapsed, boolean retried, boolean username, boolean password) {
         return !retried && !username && !password && elapsed >= 900;
-    }
-
-    static boolean retryLogout(long elapsed, boolean stillSignedIn, boolean retried) {
-        return stillSignedIn && !retried && elapsed >= 2200;
     }
 
     static boolean isGuestEntry(CharSequence label) {
